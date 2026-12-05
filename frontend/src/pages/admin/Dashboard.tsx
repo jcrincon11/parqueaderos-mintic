@@ -2,6 +2,7 @@ import { CircleCheck, Download, RefreshCw, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { adminApi, type AuditEntry, type Duplicate, type Occupancy } from '../../api'
+import { useAuth } from '../../auth'
 import { AuditTable } from './Audit'
 import { useAdmin } from './AdminLayout'
 import { Badge, Button, Card, Empty, Spinner, useToast } from '../../components/ui'
@@ -11,6 +12,8 @@ const REFRESH_MS = 15000
 
 export default function Dashboard() {
   const { current } = useAdmin()
+  const { can } = useAuth()
+  const canAudit = can('audit')
   const toast = useToast()
   const [occ, setOcc] = useState<Occupancy[] | null>(null)
   const [dups, setDups] = useState<Duplicate[]>([])
@@ -19,9 +22,10 @@ export default function Dashboard() {
 
   const load = useCallback(async () => {
     if (!current) return
-    const [o, d, a] = await Promise.all([adminApi.occupancy(current.id), adminApi.duplicates(current.id), adminApi.audit(current.id)])
+    const [o, d, a] = await Promise.all([adminApi.occupancy(current.id), adminApi.duplicates(current.id),
+      canAudit ? adminApi.audit(current.id) : Promise.resolve([])])
     setOcc(o); setDups(d); setAudit(a.slice(0, 8))
-  }, [current])
+  }, [current, canAudit])
 
   useEffect(() => {
     load()
@@ -105,11 +109,11 @@ export default function Dashboard() {
         </Card>
       </div>
 
-      <Card className="p-5">
+      {canAudit && <Card className="p-5">
         <div className="mb-3 flex items-center"><h2 className="flex-1 font-semibold">Últimos cambios</h2>
           <Link to="/admin/auditoria" className="text-sm font-medium text-gov hover:underline">Ver todo</Link></div>
         <AuditTable entries={audit} />
-      </Card>
+      </Card>}
     </div>
   )
 }

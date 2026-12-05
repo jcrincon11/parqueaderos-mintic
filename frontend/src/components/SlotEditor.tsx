@@ -99,7 +99,7 @@ export function SlotEditor({ slot, editable, onSave, onSaved, onRelease, checkPl
         {slot.is_sorteo && <Badge tone="green"><Trophy className="size-3" />SORTEO</Badge>}
         {slot.is_fixed && <Badge tone="amber"><Lock className="size-3" />Plaza fija</Badge>}
         {areaName !== undefined && <Badge tone={areaName ? 'indigo' : 'red'}>{areaName ?? 'Sin macro-área'}</Badge>}
-        {slot.area_label && <span className="truncate text-xs text-gris" title="Texto original del Excel">{slot.area_label}</span>}
+        {slot.area_label && !fields.some(f => f.key === 'area_label') && <span className="truncate text-xs text-gris" title="Texto original del Excel">{slot.area_label}</span>}
         <span className="ml-auto text-[11px] text-slate-400">{excelRef(slot)}</span>
       </div>
 

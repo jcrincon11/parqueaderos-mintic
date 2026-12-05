@@ -2,6 +2,7 @@ import { Search } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { adminApi, ApiError, type Category, type Slot, type SlotPatch } from '../../api'
+import { useAuth } from '../../auth'
 import { SlotEditor } from '../../components/SlotEditor'
 import { Empty, Spinner, Toggle, cx, inputCls, useToast } from '../../components/ui'
 import { CATEGORIES, slotLabel } from '../../lib'
@@ -11,6 +12,8 @@ const ADMIN_EDITABLE = ['area_label', 'placa', 'cargo', 'dependencia', 'nombre',
 
 export default function Slots() {
   const { current, areas } = useAdmin()
+  const { can } = useAuth()
+  const writable = can('write')
   const toast = useToast()
   const [params, setParams] = useSearchParams()
   const [slots, setSlots] = useState<Slot[] | null>(null)
@@ -35,7 +38,7 @@ export default function Slots() {
   const t = q.toLowerCase()
   const shown = slots.filter(s => s.category === tab)
     .filter(s => area === 'all' || (area === 'none' ? s.macro_area_id == null : String(s.macro_area_id) === area))
-    .filter(s => !t || [slotLabel(s), s.nombre, s.placa, s.dependencia, s.area_label, s.cargo].some(v => v?.toLowerCase().includes(t)))
+    .filter(s => !t || [slotLabel(s), s.nombre, s.placa, s.dependencia, s.area_label, s.cargo, s.observaciones].some(v => v?.toLowerCase().includes(t)))
 
   const setArea = (v: string) => {
     const p = new URLSearchParams(params)
@@ -73,11 +76,11 @@ export default function Slots() {
 
       <div className="space-y-3">
         {shown.length === 0 ? <Empty>Sin cupos para este filtro.</Empty> : shown.map(s => (
-          <SlotEditor key={s.id} slot={s} editable={ADMIN_EDITABLE}
+          <SlotEditor key={s.id} slot={s} editable={writable ? ADMIN_EDITABLE : []}
             areaName={s.macro_area_id ? areaName[s.macro_area_id] : null}
             onSave={patch => adminApi.updateSlot(s.id, patch)} onSaved={replace} checkPlate={checkPlate(s)}
-            onRelease={() => adminApi.release(s.id)}
-            extra={
+            onRelease={writable ? () => adminApi.release(s.id) : undefined}
+            extra={!writable ? undefined :
               <div className="flex flex-wrap items-center gap-4">
                 <label className="flex items-center gap-2 text-sm">
                   <span className="text-gris">Macro-área</span>

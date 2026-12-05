@@ -34,6 +34,23 @@ export interface AuditEntry {
 }
 export interface PortalInfo { area: string; area_slug: string; period: Period | null; read_only: boolean }
 
+export type Role = 'admin' | 'editor' | 'consulta'
+export type Permission = 'read' | 'write' | 'audit' | 'links' | 'critical'
+export interface Me { id: number; email: string; name: string | null; role: Role; permissions: Permission[] }
+export interface LoginResult { access_token: string; token_type: string; expires_at: string; user: Me }
+export interface User {
+  id: number; email: string; name: string | null; role: Role; is_active: boolean
+  activated: boolean; invite_pending: boolean; created_at: string; last_login_at: string | null
+}
+export interface InviteResult {
+  user: User; activation_link: string; email_sent: boolean; smtp_configured: boolean; expires_at: string
+}
+export interface InviteInfo { email: string; name: string | null; role: Role; reset: boolean }
+
+export const ROLE_LABELS: Record<Role, string> = {
+  admin: 'Administrador', editor: 'Editor / Coordinador', consulta: 'Consulta (solo lectura)',
+}
+
 export class ApiError extends Error {
   status: number
   constructor(status: number, message: string) { super(message); this.status = status }
@@ -42,18 +59,30 @@ export class ApiError extends Error {
 /** Base del backend: vacío en local (proxy de Vite) y la URL de Render en producción. */
 export const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '')
 
-const ADMIN_KEY = 'parq_admin_token'
-export const adminToken = {
-  get: () => localStorage.getItem(ADMIN_KEY) ?? '',
-  set: (t: string) => localStorage.setItem(ADMIN_KEY, t),
-  clear: () => localStorage.removeItem(ADMIN_KEY),
+/** Token de sesión (JWT, vence en el servidor a las 10 h). */
+const SESSION_KEY = 'parq_session'
+export const session = {
+  get: () => localStorage.getItem(SESSION_KEY) ?? '',
+  set: (t: string) => localStorage.setItem(SESSION_KEY, t),
+  clear: () => localStorage.removeItem(SESSION_KEY),
+}
+/** Se dispara cuando el servidor rechaza la sesión (vencida, rol cambiado…). */
+export const SESSION_EXPIRED = 'parq:session-expired'
+
+const authHeaders = (): Record<string, string> => {
+  const t = session.get()
+  return t ? { Authorization: `Bearer ${t}` } : {}
 }
 
-async function request<T>(path: string, init: RequestInit = {}, admin = false): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, auth = false): Promise<T> {
   const headers = new Headers(init.headers)
   if (init.body) headers.set('Content-Type', 'application/json')
-  if (admin) headers.set('X-Admin-Token', adminToken.get())
+  if (auth) for (const [k, v] of Object.entries(authHeaders())) headers.set(k, v)
   const res = await fetch(`${API_BASE}${path}`, { ...init, headers })
+  if (auth && res.status === 401) {
+    session.clear()
+    window.dispatchEvent(new Event(SESSION_EXPIRED))
+  }
   if (!res.ok) {
     let msg = res.statusText
     try {
@@ -68,8 +97,28 @@ async function request<T>(path: string, init: RequestInit = {}, admin = false): 
 
 const json = (body: unknown) => JSON.stringify(body)
 
+export const authApi = {
+  login: (email: string, password: string) =>
+    request<LoginResult>('/api/auth/login', { method: 'POST', body: json({ email, password }) }),
+  me: () => request<Me>('/api/auth/me', {}, true),
+  invite: (token: string) => request<InviteInfo>(`/api/auth/invite/${encodeURIComponent(token)}`),
+  activate: (token: string, password: string) =>
+    request<LoginResult>('/api/auth/activate', { method: 'POST', body: json({ token, password }) }),
+  changePassword: (current_password: string, new_password: string) =>
+    request<LoginResult>('/api/auth/change-password', { method: 'POST', body: json({ current_password, new_password }) }, true),
+}
+
+export const usersApi = {
+  list: () => request<User[]>('/api/users', {}, true),
+  create: (body: { email: string; name?: string; role: Role }) =>
+    request<InviteResult>('/api/users', { method: 'POST', body: json(body) }, true),
+  patch: (id: number, body: { name?: string | null; role?: Role; is_active?: boolean }) =>
+    request<User>(`/api/users/${id}`, { method: 'PATCH', body: json(body) }, true),
+  invite: (id: number) => request<InviteResult>(`/api/users/${id}/invite`, { method: 'POST' }, true),
+  remove: (id: number) => request<void>(`/api/users/${id}`, { method: 'DELETE' }, true),
+}
+
 export const adminApi = {
-  ping: () => request<{ ok: boolean }>('/api/admin/ping', {}, true),
   periods: () => request<Period[]>('/api/periods', {}, true),
   createPeriod: (body: { year: number; month: number; source: 'template' | 'clone'; clone_from_id?: number; activate?: boolean }) =>
     request<Period>('/api/periods', { method: 'POST', body: json(body) }, true),
@@ -90,7 +139,7 @@ export const adminApi = {
   audit: (periodId?: number) =>
     request<AuditEntry[]>(`/api/audit${periodId ? `?period_id=${periodId}` : ''}`, {}, true),
   async exportPeriod(p: Period) {
-    const res = await fetch(`${API_BASE}/api/periods/${p.id}/export`, { headers: { 'X-Admin-Token': adminToken.get() } })
+    const res = await fetch(`${API_BASE}/api/periods/${p.id}/export`, { headers: authHeaders() })
     if (!res.ok) throw new ApiError(res.status, 'No se pudo exportar')
     const blob = await res.blob()
     const a = document.createElement('a')

@@ -1,29 +1,28 @@
-import secrets
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import services as svc
-from ..config import ADMIN_TOKEN, TEMPLATE_PATH
+from ..auth import actor_of, require
+from ..config import TEMPLATE_PATH
 from ..db import get_db
 from ..excel_export import export_workbook
-from ..models import AuditLog, MacroArea, ParkingSlot, Period
+from ..models import AuditLog, MacroArea, ParkingSlot, Period, User
 from ..schemas import (
     AuditOut, Conflict, DuplicateOut, MacroAreaOut, OccupancyOut, PeriodCreate, PeriodOut, PeriodPatch,
     SlotOut, SlotPatch, SlotUpdateResult,
 )
 
 
-def require_admin(x_admin_token: str = Header(default="")):
-    if not secrets.compare_digest(x_admin_token, ADMIN_TOKEN):
-        raise HTTPException(401, "Clave de administrador inválida")
-
-
-router = APIRouter(prefix="/api", dependencies=[Depends(require_admin)], tags=["admin"])
+router = APIRouter(prefix="/api", dependencies=[Depends(require("read"))], tags=["admin"])
+can_write = require("write")
+can_audit = require("audit")
+can_links = require("links")
+admin_only = require("critical")
 
 
 def _period(db: Session, period_id: int) -> Period:
@@ -45,19 +44,19 @@ def list_periods(db: Session = Depends(get_db)):
 
 
 @router.post("/periods", response_model=PeriodOut, status_code=201)
-def create_period(body: PeriodCreate, db: Session = Depends(get_db)):
+def create_period(body: PeriodCreate, db: Session = Depends(get_db), user: User = Depends(can_write)):
     if db.scalar(select(Period).where(Period.year == body.year, Period.month == body.month)):
         raise HTTPException(409, f"Ya existe el periodo {svc.period_name(body.year, body.month)}")
     if body.source == "template":
         if not TEMPLATE_PATH.exists():
             raise HTTPException(500, f"No se encuentra la plantilla en {TEMPLATE_PATH}")
-        p = svc.create_period_from_template(db, body.year, body.month, TEMPLATE_PATH)
+        p = svc.create_period_from_template(db, body.year, body.month, TEMPLATE_PATH, actor_of(user))
     else:
         src = db.get(Period, body.clone_from_id) if body.clone_from_id else db.scalar(
             select(Period).order_by(Period.year.desc(), Period.month.desc()))
         if not src:
             raise HTTPException(400, "No hay periodo previo para clonar")
-        p = svc.clone_period(db, src, body.year, body.month)
+        p = svc.clone_period(db, src, body.year, body.month, actor_of(user))
     if body.activate:
         svc.set_active(db, p)
     try:
@@ -69,26 +68,28 @@ def create_period(body: PeriodCreate, db: Session = Depends(get_db)):
 
 
 @router.patch("/periods/{period_id}", response_model=PeriodOut)
-def patch_period(period_id: int, body: PeriodPatch, db: Session = Depends(get_db)):
+def patch_period(period_id: int, body: PeriodPatch, db: Session = Depends(get_db),
+                 user: User = Depends(can_write)):
     p = _period(db, period_id)
     if body.is_open is not None and body.is_open != p.is_open:
-        svc.audit(db, "admin", "open_period" if body.is_open else "close_period", p.id,
+        svc.audit(db, actor_of(user), "open_period" if body.is_open else "close_period", p.id,
                   old=p.is_open, new=body.is_open)
         p.is_open = body.is_open
     if body.is_active:
         svc.set_active(db, p)
-        svc.audit(db, "admin", "activate_period", p.id, new=p.name)
+        svc.audit(db, actor_of(user), "activate_period", p.id, new=p.name)
     if body.bici_note_date:
         new = svc.bici_note_for(body.bici_note_date)
-        svc.audit(db, "admin", "bici_note", p.id, field="BICICLETAS!H3", old=p.bici_note, new=new)
+        svc.audit(db, actor_of(user), "bici_note", p.id, field="BICICLETAS!H3", old=p.bici_note, new=new)
         p.bici_note = new
     db.commit()
     return p
 
 
 @router.delete("/periods/{period_id}", status_code=204)
-def delete_period(period_id: int, db: Session = Depends(get_db)):
+def delete_period(period_id: int, db: Session = Depends(get_db), user: User = Depends(admin_only)):
     p = _period(db, period_id)
+    svc.audit(db, actor_of(user), "delete_period", new=p.name)
     db.delete(p)
     db.commit()
 
@@ -139,7 +140,8 @@ def list_slots(period_id: int, category: str | None = None, macro_area_id: int |
 
 
 @router.patch("/slots/{slot_id}", response_model=SlotUpdateResult)
-def admin_update_slot(slot_id: int, body: SlotPatch, request: Request, db: Session = Depends(get_db)):
+def admin_update_slot(slot_id: int, body: SlotPatch, request: Request, db: Session = Depends(get_db),
+                      user: User = Depends(can_write)):
     slot = db.get(ParkingSlot, slot_id)
     if not slot:
         raise HTTPException(404, "Cupo no encontrado")
@@ -148,7 +150,7 @@ def admin_update_slot(slot_id: int, body: SlotPatch, request: Request, db: Sessi
             and not db.get(MacroArea, changes["macro_area_id"]):
         raise HTTPException(400, "Macro-área inexistente")
     try:
-        changed = svc.apply_slot_changes(db, slot, changes, "admin", svc.ADMIN_FIELDS,
+        changed = svc.apply_slot_changes(db, slot, changes, actor_of(user), svc.ADMIN_FIELDS,
                                          request.client.host if request.client else None)
     except svc.EditError as e:
         raise HTTPException(422, str(e))
@@ -159,30 +161,36 @@ def admin_update_slot(slot_id: int, body: SlotPatch, request: Request, db: Sessi
 
 
 @router.post("/slots/{slot_id}/release", response_model=SlotUpdateResult)
-def admin_release_slot(slot_id: int, request: Request, db: Session = Depends(get_db)):
+def admin_release_slot(slot_id: int, request: Request, db: Session = Depends(get_db),
+                       user: User = Depends(can_write)):
     slot = db.get(ParkingSlot, slot_id)
     if not slot:
         raise HTTPException(404, "Cupo no encontrado")
-    changed = svc.release_slot(db, slot, "admin", request.client.host if request.client else None)
+    changed = svc.release_slot(db, slot, actor_of(user), request.client.host if request.client else None)
     db.commit()
     return SlotUpdateResult(slot=SlotOut.model_validate(slot), changed=changed, conflicts=[])
 
 
 # --- Macro-áreas / enlaces --------------------------------------------------
 @router.get("/macro-areas", response_model=list[MacroAreaOut])
-def list_areas(db: Session = Depends(get_db)):
-    return db.scalars(select(MacroArea).order_by(MacroArea.id)).all()
+def list_areas(db: Session = Depends(get_db), user: User = Depends(require("read"))):
+    areas = db.scalars(select(MacroArea).order_by(MacroArea.id)).all()
+    if user.role in ("admin", "editor"):
+        return areas
+    # rol de consulta: no ve los códigos (con ellos podría editar desde el portal)
+    return [MacroAreaOut(id=a.id, slug=a.slug, name=a.name, access_code="", token_updated_at=a.token_updated_at)
+            for a in areas]
 
 
 @router.post("/macro-areas/{area_id}/regenerate", response_model=MacroAreaOut)
-def regenerate_token(area_id: int, db: Session = Depends(get_db)):
+def regenerate_token(area_id: int, db: Session = Depends(get_db), user: User = Depends(can_links)):
     a = db.get(MacroArea, area_id)
     if not a:
         raise HTTPException(404, "Área no encontrada")
     old = a.access_code
     a.access_code = svc.new_access_code(a.slug)
     a.token_updated_at = datetime.now().astimezone()
-    svc.audit(db, "admin", "regen_token", field=a.slug, old=old[-4:].rjust(len(old), "*"),
+    svc.audit(db, actor_of(user), "regen_token", field=a.slug, old=old[-4:].rjust(len(old), "*"),
               new=a.access_code[-4:].rjust(len(a.access_code), "*"))
     db.commit()
     return a
@@ -190,7 +198,8 @@ def regenerate_token(area_id: int, db: Session = Depends(get_db)):
 
 # --- Auditoría --------------------------------------------------------------
 @router.get("/audit", response_model=list[AuditOut])
-def audit_log(period_id: int | None = None, limit: int = Query(200, le=2000), db: Session = Depends(get_db)):
+def audit_log(period_id: int | None = None, limit: int = Query(200, le=2000), db: Session = Depends(get_db),
+              _: User = Depends(can_audit)):
     q = select(AuditLog).order_by(AuditLog.id.desc()).limit(limit)
     if period_id:
         q = q.where(AuditLog.period_id == period_id)

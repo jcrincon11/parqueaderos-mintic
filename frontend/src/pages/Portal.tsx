@@ -30,7 +30,7 @@ export default function Portal() {
   const visible = slots.filter(s => s.category === tab).filter(s => {
     if (!q) return true
     const t = q.toLowerCase()
-    return [slotLabel(s), s.nombre, s.placa, s.dependencia].some(v => v?.toLowerCase().includes(t))
+    return [slotLabel(s), s.nombre, s.placa, s.dependencia, s.area_label, s.cargo].some(v => v?.toLowerCase().includes(t))
   })
 
   if (error) return (

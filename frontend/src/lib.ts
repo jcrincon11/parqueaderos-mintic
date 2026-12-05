@@ -22,12 +22,12 @@ export type TextField = 'placa' | 'cargo' | 'dependencia' | 'nombre' | 'observac
 /** Columnas de texto que muestra cada categoría (en el orden del Excel). */
 export const TEXT_FIELDS: Record<Category, { key: TextField; label: string }[]> = {
   CARRO: [
-    { key: 'placa', label: 'Placa' }, { key: 'cargo', label: 'Cargo' },
+    { key: 'placa', label: 'Placa' }, { key: 'area_label', label: 'Espacio' }, { key: 'cargo', label: 'Cargo' },
     { key: 'dependencia', label: 'Dependencia' }, { key: 'nombre', label: 'Nombre' },
     { key: 'observaciones', label: 'Observaciones' },
   ],
   MOTO: [
-    { key: 'dependencia', label: 'Área' }, { key: 'placa', label: 'Placa' },
+    { key: 'area_label', label: 'Despacho' }, { key: 'dependencia', label: 'Área' }, { key: 'placa', label: 'Placa' },
     { key: 'nombre', label: 'Nombre funcionario' }, { key: 'observaciones', label: 'Observaciones' },
   ],
   PATINETA: [{ key: 'nombre', label: 'Nombre' }],

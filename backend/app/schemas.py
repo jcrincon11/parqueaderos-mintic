@@ -135,3 +135,74 @@ class PortalInfo(BaseModel):
     area_slug: str
     period: PeriodOut | None
     read_only: bool
+
+
+# --- Autenticación y usuarios -------------------------------------------------
+class UserOut(ORM):
+    id: int
+    email: str
+    name: str | None
+    role: str
+    is_active: bool
+    activated: bool = False
+    invite_pending: bool = False
+    created_at: datetime
+    last_login_at: datetime | None
+
+
+class MeOut(BaseModel):
+    id: int
+    email: str
+    name: str | None
+    role: str
+    permissions: list[str]
+
+
+class LoginIn(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class LoginOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_at: datetime
+    user: MeOut
+
+
+class InviteInfo(BaseModel):
+    email: str
+    name: str | None
+    role: str
+    reset: bool
+
+
+class ActivateIn(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=1, max_length=200)
+
+
+class UserCreate(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    name: str | None = Field(default=None, max_length=160)
+    role: str = Field(pattern="^(admin|editor|consulta)$")
+
+
+class UserPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, max_length=160)
+    role: str | None = Field(default=None, pattern="^(admin|editor|consulta)$")
+    is_active: bool | None = None
+
+
+class InviteResult(BaseModel):
+    user: UserOut
+    activation_link: str
+    email_sent: bool
+    smtp_configured: bool
+    expires_at: datetime

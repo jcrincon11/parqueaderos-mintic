@@ -5,7 +5,14 @@ from pathlib import Path
 
 _tmp = tempfile.mkdtemp()
 os.environ["DATABASE_URL"] = f"sqlite:///{Path(_tmp, 'test.db').as_posix()}"
-os.environ["ADMIN_TOKEN"] = "t"
+os.environ["JWT_SECRET"] = "test-secret-solo-para-pruebas-0123456789"
+# Credenciales ficticias, solo para pruebas
+os.environ["SEED_ADMIN_EMAIL"] = "Admin@mintic.gov.co"
+os.environ["SEED_ADMIN_PASSWORD"] = "Prueba#Admin1"
+os.environ["SEED_EDITOR_EMAIL"] = "editor@mintic.gov.co"
+os.environ["SEED_EDITOR_PASSWORD"] = "Prueba#Editor1"
+for _k in ("SMTP_HOST", "SMTP_USER", "SMTP_FROM"):
+    os.environ.pop(_k, None)
 
 import openpyxl  # noqa: E402
 import pytest  # noqa: E402
@@ -15,12 +22,19 @@ from app.config import TEMPLATE_PATH  # noqa: E402
 from app.main import app  # noqa: E402
 from app.normalize import extract_plates, normalize_plate_input  # noqa: E402
 
-H = {"X-Admin-Token": "t"}
+H: dict[str, str] = {}
+
+
+def login(c, email, password):
+    r = c.post("/api/auth/login", json={"email": email, "password": password})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
 
 @pytest.fixture(scope="module")
 def client():
     with TestClient(app) as c:
+        H.update(login(c, "admin@mintic.gov.co", "Prueba#Admin1"))
         r = c.post("/api/periods", json={"year": 2026, "month": 12, "source": "template"}, headers=H)
         assert r.status_code == 201, r.text
         yield c
@@ -249,3 +263,93 @@ def test_release_keeps_sorteo_label(client, period):
     car = next(s for s in slots(client, period["id"], category="CARRO") if s["slot_number"] == 79)
     s = client.post(f"/api/slots/{car['id']}/release", headers=H).json()["slot"]
     assert s["is_sorteo"] and s["cargo"] == "SORTEO" and s["nombre"] is None
+
+
+# --- Autenticación, roles y usuarios ------------------------------------------
+@pytest.mark.parametrize("pwd,ok", [
+    ("Ejemplo#2026", True), ("Abcdefg1!", True),
+    ("Ab1@", False), ("sinmayuscula1@", False), ("SinNumero@@", False), ("SinEspecial123", False),
+])
+def test_password_policy(pwd, ok):
+    from app.security import password_problems
+    assert (password_problems(pwd) == []) is ok
+
+
+def test_login_errors(client):
+    assert client.post("/api/auth/login", json={"email": "admin@mintic.gov.co", "password": "malo"}).status_code == 401
+    assert client.post("/api/auth/login", json={"email": "nadie@mintic.gov.co", "password": "x"}).status_code == 401
+    assert client.get("/api/periods", headers={"Authorization": "Bearer basura"}).status_code == 401
+    me = client.get("/api/auth/me", headers=H).json()
+    assert me["role"] == "admin" and "critical" in me["permissions"]
+
+
+def test_editor_permissions(client, period):
+    E = login(client, "EDITOR@mintic.gov.co", "Prueba#Editor1")   # correo sin distinguir mayúsculas
+    assert client.get("/api/users", headers=E).status_code == 403
+    assert client.delete(f"/api/periods/{period['id']}", headers=E).status_code == 403
+    assert client.get("/api/audit", headers=E).status_code == 200
+    slot = client.get(f"/api/periods/{period['id']}/slots", headers=E).json()[5]
+    assert client.patch(f"/api/slots/{slot['id']}", json={"observaciones": "por editor"}, headers=E).status_code == 200
+    assert any(a["actor"] == "editor@mintic.gov.co" for a in client.get("/api/audit", headers=E).json())
+
+
+def test_invite_activation_and_consulta_read_only(client, period):
+    r = client.post("/api/users", json={"email": "seguridad@gmail.com", "role": "consulta"}, headers=H)
+    assert r.status_code == 422  # solo correos institucionales
+    r = client.post("/api/users", json={"email": "Seguridad@MinTIC.gov.co", "name": "Coord. Seguridad",
+                                        "role": "consulta"}, headers=H)
+    assert r.status_code == 201, r.text
+    inv = r.json()
+    assert inv["email_sent"] is False and inv["smtp_configured"] is False
+    assert inv["user"]["email"] == "seguridad@mintic.gov.co" and not inv["user"]["activated"]
+    token = inv["activation_link"].rsplit("/", 1)[1]
+    assert client.post("/api/users", json={"email": "seguridad@mintic.gov.co", "role": "editor"},
+                       headers=H).status_code == 409
+
+    info = client.get(f"/api/auth/invite/{token}").json()
+    assert info["email"] == "seguridad@mintic.gov.co" and info["reset"] is False
+    assert client.post("/api/auth/activate", json={"token": token, "password": "debil"}).status_code == 422
+    assert client.post("/api/auth/activate", json={"token": token, "password": "Segura#2026"}).status_code == 200
+    assert client.get(f"/api/auth/invite/{token}").status_code == 404   # un solo uso
+
+    C = login(client, "seguridad@mintic.gov.co", "Segura#2026")
+    slots_c = client.get(f"/api/periods/{period['id']}/slots", headers=C).json()
+    assert len(slots_c) == 190
+    assert client.get(f"/api/periods/{period['id']}/export", headers=C).status_code == 200
+    assert client.patch(f"/api/slots/{slots_c[0]['id']}", json={"nombre": "X"}, headers=C).status_code == 403
+    assert client.post("/api/periods", json={"year": 2030, "month": 1, "source": "template"},
+                       headers=C).status_code == 403
+    assert client.get("/api/audit", headers=C).status_code == 403
+    assert all(a["access_code"] == "" for a in client.get("/api/macro-areas", headers=C).json())
+
+    # cambio de rol invalida la sesión anterior
+    uid = inv["user"]["id"]
+    assert client.patch(f"/api/users/{uid}", json={"role": "editor"}, headers=H).json()["role"] == "editor"
+    assert client.get("/api/auth/me", headers=C).status_code == 401
+
+    # restablecer contraseña con un nuevo enlace
+    token = client.post(f"/api/users/{uid}/invite", headers=H).json()["activation_link"].rsplit("/", 1)[1]
+    assert client.get(f"/api/auth/invite/{token}").json()["reset"] is True
+    assert client.post("/api/auth/activate", json={"token": token, "password": "Nueva#2027"}).status_code == 200
+    login(client, "seguridad@mintic.gov.co", "Nueva#2027")
+
+    # desactivar y eliminar
+    client.patch(f"/api/users/{uid}", json={"is_active": False}, headers=H)
+    assert client.post("/api/auth/login",
+                       json={"email": "seguridad@mintic.gov.co", "password": "Nueva#2027"}).status_code == 401
+    assert client.delete(f"/api/users/{uid}", headers=H).status_code == 204
+
+
+def test_admin_cannot_lock_himself_out(client):
+    me = client.get("/api/auth/me", headers=H).json()
+    assert client.patch(f"/api/users/{me['id']}", json={"role": "consulta"}, headers=H).status_code == 400
+    assert client.delete(f"/api/users/{me['id']}", headers=H).status_code == 400
+
+
+def test_change_password(client):
+    E = login(client, "editor@mintic.gov.co", "Prueba#Editor1")
+    r = client.post("/api/auth/change-password",
+                    json={"current_password": "Prueba#Editor1", "new_password": "Prueba#Editor2"}, headers=E)
+    assert r.status_code == 200
+    assert client.get("/api/auth/me", headers=E).status_code == 401   # sesión anterior cerrada
+    login(client, "editor@mintic.gov.co", "Prueba#Editor2")

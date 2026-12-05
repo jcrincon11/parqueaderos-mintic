@@ -82,6 +82,27 @@ class ParkingSlot(Base):
     )
 
 
+class User(Base):
+    """Usuario del panel. Roles: admin | editor | consulta.
+
+    El rol `enlace_dependencia` no es un usuario: lo representa el enlace tokenizado de
+    cada macro-área (MacroArea.access_code), que solo da acceso a sus plazas.
+    """
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), unique=True, index=True)   # siempre en minúsculas
+    name: Mapped[str | None] = mapped_column(String(160))
+    role: Mapped[str] = mapped_column(String(20))
+    password_hash: Mapped[str | None] = mapped_column(String(100))   # None hasta activar la cuenta
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # invitación / restablecimiento: solo se guarda el SHA-256 del token
+    invite_token_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    invite_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    token_version: Mapped[int] = mapped_column(Integer, default=0)   # invalida sesiones al cambiar clave/rol
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class AuditLog(Base):
     __tablename__ = "audit_logs"
     id: Mapped[int] = mapped_column(primary_key=True)

@@ -20,14 +20,14 @@ frontend/ React + Vite + TypeScript + Tailwind
 # Backend (http://localhost:8000, docs en /docs)
 cd backend
 pip install -r requirements.txt
-ADMIN_TOKEN=mi-clave python -m uvicorn app.main:app --reload --port 8000
+SEED_ADMIN_PASSWORD='Una#Clave1' python -m uvicorn app.main:app --reload --port 8000
 
 # Frontend (http://localhost:5173, /api se redirige al backend)
 cd frontend
 npm install
 npm run dev
 ```
-Entre a `http://localhost:5173/admin` con la clave `ADMIN_TOKEN` (por defecto `admin-dev`), cree el periodo importando la plantilla y copie los enlaces en **Enlaces por área**.
+Entre a `http://localhost:5173/admin` con `jcrincon@mintic.gov.co` y la contraseña de `SEED_ADMIN_PASSWORD`, cree el periodo importando la plantilla y copie los enlaces en **Enlaces por área**.
 
 Verificar plantilla y pruebas:
 ```bash
@@ -39,9 +39,25 @@ cd backend && python -m pytest -q
 | Variable | Por defecto | Uso |
 |---|---|---|
 | `DATABASE_URL` | `sqlite:///backend/parqueaderos.db` | PostgreSQL/Supabase: `postgresql+psycopg://user:pass@host:5432/db` (instalar `psycopg[binary]`) |
-| `ADMIN_TOKEN` | `admin-dev` | clave del módulo `/admin` (cámbiela en producción) |
+| `JWT_SECRET` | `ADMIN_TOKEN` | firma de las sesiones (Render la genera) |
+| `JWT_HOURS` / `INVITE_HOURS` | `10` / `72` | duración de la sesión y del enlace de activación |
+| `FRONTEND_URL` | `http://localhost:5173` | base de los enlaces de activación de los correos |
+| `ALLOWED_EMAIL_DOMAINS` | `mintic.gov.co` | dominios que se pueden invitar (vacío = cualquiera) |
+| `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` | `jcrincon@mintic.gov.co` / — | administrador inicial (se crea al arrancar si no existe) |
+| `SEED_EDITOR_EMAIL` / `SEED_EDITOR_PASSWORD` | `kbolivar@mintic.gov.co` / — | editor inicial |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SECURITY` | — / `587` / … / `starttls` | envío de invitaciones; sin `SMTP_HOST` el panel muestra el enlace para copiarlo |
 | `TEMPLATE_PATH` | `../plantilla_base.xlsx` | plantilla para importar/exportar |
 | `CORS_ORIGINS` | `http://localhost:5173` | orígenes permitidos, separados por coma |
+
+## Roles (RBAC)
+| Rol | Acceso |
+|---|---|
+| `admin` | Todo: cupos, periodos (incluido eliminarlos), enlaces, auditoría, exportación y **gestión de usuarios** |
+| `editor` | Ve y edita cupos, crea/abre/cierra/activa periodos, enlaces y auditoría. Sin usuarios ni eliminación de periodos |
+| `consulta` | Solo lectura: cupos, vehículos, funcionarios, placas, ocupación, duplicados y exportación Excel |
+| `enlace_dependencia` | No es un usuario: el enlace tokenizado `/registro/<código>` de cada macro-área permite diligenciar solo sus plazas |
+
+Los usuarios se crean en **Usuarios** (solo admin): se envía un correo con un enlace de un solo uso (`/activar/<token>`) para que la persona cree su contraseña. Política: mínimo 8 caracteres, una mayúscula, un número y un carácter especial. Contraseñas con bcrypt; sesiones JWT HS256 que se invalidan al cambiar clave, rol o estado.
 
 ## Reglas clave
 - Cada cupo guarda su coordenada inmutable `sheet_name` + `excel_row` (+ `slot_index` 1/2 en las 15 plazas dobles de carro).

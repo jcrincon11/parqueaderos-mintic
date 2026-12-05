@@ -22,3 +22,31 @@ services:
         sync: false
       - key: CORS_ORIGIN_REGEX   # opcional, previews: ^https://parqueaderos-.*\.vercel\.app$
         sync: false
+      # --- Autenticación ---
+      - key: JWT_SECRET          # firma de las sesiones (si falta se usa ADMIN_TOKEN)
+        generateValue: true
+      - key: FRONTEND_URL        # base de los enlaces de activación
+        value: https://parqueaderos-mintic.vercel.app
+      - key: ALLOWED_EMAIL_DOMAINS
+        value: mintic.gov.co
+      # Usuarios iniciales: se crean al arrancar si no existen. Las contraseñas se definen
+      # SOLO en el panel de Render (nunca en el repositorio) y pueden borrarse tras el primer arranque.
+      - key: SEED_ADMIN_EMAIL
+        value: jcrincon@mintic.gov.co
+      - key: SEED_ADMIN_PASSWORD
+        sync: false
+      - key: SEED_EDITOR_EMAIL
+        value: kbolivar@mintic.gov.co
+      - key: SEED_EDITOR_PASSWORD
+        sync: false
+      # --- Correo SMTP (invitaciones). Sin SMTP_HOST el panel muestra el enlace para copiar ---
+      - key: SMTP_HOST           # p. ej. smtp.office365.com
+        sync: false
+      - key: SMTP_PORT           # 587 (STARTTLS) o 465 (SSL)
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM           # remitente; por defecto SMTP_USER
+        sync: false

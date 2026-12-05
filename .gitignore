@@ -8,3 +8,4 @@ scripts/*.log
 scripts/dump.txt
 .env
 .antigravity/ 
+~$*

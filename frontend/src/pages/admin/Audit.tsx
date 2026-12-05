@@ -6,8 +6,11 @@ import { fmtDate } from '../../lib'
 import { useAdmin } from './AdminLayout'
 
 const ACTIONS: Record<string, string> = {
-  update_slot: 'Edición', create_period: 'Nuevo periodo', open_period: 'Apertura', close_period: 'Cierre',
+  update_slot: 'Edición', create_period: 'Nuevo periodo', delete_period: 'Periodo eliminado', open_period: 'Apertura', close_period: 'Cierre',
   activate_period: 'Activación', regen_token: 'Token regenerado', bici_note: 'Nota sorteo', release_slot: 'Cupo liberado',
+  invite_user: 'Usuario invitado', activate_user: 'Cuenta activada', update_user: 'Usuario modificado',
+  delete_user: 'Usuario eliminado', reset_link: 'Enlace de clave', reset_password: 'Clave restablecida',
+  change_password: 'Cambio de clave',
 }
 
 function Val({ v }: { v: string | null }) {
@@ -27,7 +30,7 @@ export function AuditTable({ entries }: { entries: AuditEntry[] }) {
           {entries.map(e => (
             <tr key={e.id} className="align-top">
               <td className="py-2 pr-4 whitespace-nowrap text-gris">{fmtDate(e.created_at)}</td>
-              <td className="pr-4"><Badge tone={e.actor === 'admin' ? 'indigo' : 'slate'}>{e.actor.replace('area:', '')}</Badge></td>
+              <td className="pr-4"><Badge tone={e.actor.startsWith('area:') ? 'slate' : 'indigo'}>{e.actor.replace('area:', '')}</Badge></td>
               <td className="pr-4 whitespace-nowrap">{ACTIONS[e.action] ?? e.action}</td>
               <td className="pr-4 whitespace-nowrap text-slate-600">{e.slot_ref ?? '—'}</td>
               <td className="pr-4 font-mono text-xs">{e.field ?? ''}</td>
