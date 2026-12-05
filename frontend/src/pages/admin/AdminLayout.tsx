@@ -52,9 +52,9 @@ export default function AdminLayout() {
     reload().then(() => setLoaded(true)).catch(() => setLoaded(true))
   }, [user, reload])
 
-  if (!ready) return <InstitutionalShell><Spinner /></InstitutionalShell>
+  if (!ready) return <InstitutionalShell><Spinner slowNotice /></InstitutionalShell>
   if (!user) return <Login />
-  if (!loaded) return <InstitutionalShell><Spinner /></InstitutionalShell>
+  if (!loaded) return <InstitutionalShell><Spinner slowNotice /></InstitutionalShell>
 
   const current = periods.find(p => p.id === currentId) ?? null
 

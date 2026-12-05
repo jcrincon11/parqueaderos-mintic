@@ -113,15 +113,24 @@ def test_portal_only_own_area_and_locks(client, period, areas):
     other = slots(client, period["id"], macro_area_id=areas["secretaria-general"]["id"])[0]
     assert client.patch(f"/api/portal/{code}/slots/{other['id']}", json={"nombre": "X"}).status_code == 404
 
-    # edición válida + normalización + advertencia de duplicado
+    # placa duplicada en otra plaza del mes: el portal la rechaza e indica dónde figura
     r = client.patch(f"/api/portal/{code}/slots/{target['id']}", json={"placa": "njp-437", "nombre": " Ana  Ruiz "})
+    assert r.status_code == 409
+    assert "NJP437" in r.json()["detail"] and "VEHICULOS" in r.json()["detail"]
+    assert client.get(f"/api/portal/{code}/slots").json()  # nada se guardó a medias
+    assert next(s for s in client.get(f"/api/portal/{code}/slots").json() if s["id"] == target["id"])["nombre"] != "Ana Ruiz"
+
+    # edición válida + normalización
+    r = client.patch(f"/api/portal/{code}/slots/{target['id']}", json={"placa": "zzz-901", "nombre": " Ana  Ruiz "})
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["slot"]["placa"] == "NJP437" and body["slot"]["nombre"] == "Ana Ruiz"
-    assert body["conflicts"] and body["conflicts"][0]["plate"] == "NJP437"
+    assert body["slot"]["placa"] == "ZZZ901" and body["slot"]["nombre"] == "Ana Ruiz" and body["conflicts"] == []
+    # volver a guardar la misma placa (sin cambio) no se bloquea
+    assert client.patch(f"/api/portal/{code}/slots/{target['id']}",
+                        json={"placa": "ZZZ901", "observaciones": "ok"}).status_code == 200
 
     audit = client.get("/api/audit", params={"period_id": period["id"]}, headers=H).json()
-    assert any(a["actor"] == "area:viceministerio-ctv" and a["field"] == "placa" and a["new_value"] == "NJP437"
+    assert any(a["actor"] == "area:viceministerio-ctv" and a["field"] == "placa" and a["new_value"] == "ZZZ901"
                for a in audit)
 
 
@@ -353,3 +362,76 @@ def test_change_password(client):
     assert r.status_code == 200
     assert client.get("/api/auth/me", headers=E).status_code == 401   # sesión anterior cerrada
     login(client, "editor@mintic.gov.co", "Prueba#Editor2")
+
+
+# --- Recuperación de contraseña, clonación con sorteo limpio, health ----------
+def test_health_is_minimal(client):
+    assert client.get("/api/health").json() == {"status": "ok"}
+
+
+def test_forgot_password_flow(client, monkeypatch):
+    from app import mailer
+    from app.routers import auth as auth_router
+    auth_router.forgot_by_ip.reset(); auth_router.forgot_by_email.reset()
+    sent = []
+    monkeypatch.setattr(mailer, "smtp_configured", lambda: True)
+    monkeypatch.setattr(mailer, "send_invite", lambda *a: sent.append(a) or True)
+    msg = auth_router.FORGOT_MESSAGE
+
+    # correo inexistente: misma respuesta, sin correo
+    r = client.post("/api/auth/forgot-password", json={"email": "nadie@mintic.gov.co"},
+                    headers={"X-Forwarded-For": "10.0.0.1"})
+    assert r.status_code == 200 and r.json()["message"] == msg and sent == []
+
+    # correo registrado (mayúsculas): se envía enlace de 1 hora con reset=True
+    r = client.post("/api/auth/forgot-password", json={"email": " ADMIN@mintic.gov.co "},
+                    headers={"X-Forwarded-For": "10.0.0.2"})
+    assert r.status_code == 200 and r.json()["message"] == msg
+    to, _name, _role, link, reset, hours = sent[0]
+    assert to == "admin@mintic.gov.co" and reset is True and hours == 1
+    assert link.startswith("http") and "/activar/" in link
+    token = link.rsplit("/", 1)[1]
+    assert client.get(f"/api/auth/invite/{token}").json()["reset"] is True
+    assert client.post("/api/auth/activate", json={"token": token, "password": "Recupera#2026"}).status_code == 200
+    H.update(login(client, "admin@mintic.gov.co", "Recupera#2026"))
+
+    # límite: 3 solicitudes cada 15 min por correo...
+    for i in range(2):
+        assert client.post("/api/auth/forgot-password", json={"email": "x@mintic.gov.co"},
+                           headers={"X-Forwarded-For": f"10.1.0.{i}"}).status_code == 200
+    assert client.post("/api/auth/forgot-password", json={"email": "x@mintic.gov.co"},
+                       headers={"X-Forwarded-For": "10.1.0.9"}).status_code == 200
+    assert client.post("/api/auth/forgot-password", json={"email": "x@mintic.gov.co"},
+                       headers={"X-Forwarded-For": "10.1.0.10"}).status_code == 429
+    # ...y por IP
+    for i in range(3):
+        client.post("/api/auth/forgot-password", json={"email": f"y{i}@mintic.gov.co"},
+                    headers={"X-Forwarded-For": "10.2.0.1"})
+    assert client.post("/api/auth/forgot-password", json={"email": "z@mintic.gov.co"},
+                       headers={"X-Forwarded-For": "10.2.0.1"}).status_code == 429
+
+
+def test_forgot_password_without_smtp_does_not_fail(client, monkeypatch):
+    from app import mailer
+    from app.routers import auth as auth_router
+    auth_router.forgot_by_ip.reset(); auth_router.forgot_by_email.reset()
+    monkeypatch.setattr(mailer, "send_invite", lambda *a: pytest.fail("no debe enviar sin SMTP"))
+    r = client.post("/api/auth/forgot-password", json={"email": "admin@mintic.gov.co"})
+    assert r.status_code == 200
+
+
+def test_clone_clearing_sorteo(client):
+    src = client.get("/api/periods", headers=H).json()[0]
+    r = client.post("/api/periods", json={"year": 2027, "month": 2, "source": "clone", "clone_from_id": src["id"],
+                                          "clear_sorteo": True}, headers=H)
+    assert r.status_code == 201, r.text
+    new = slots(client, r.json()["id"])
+    old = {(s["sheet_name"], s["excel_row"]): s for s in slots(client, src["id"])}
+    sorteo = [s for s in new if s["is_sorteo"] and not s["is_fixed"]]
+    assert sorteo and all(s["nombre"] is None and s["placa"] is None for s in sorteo)
+    assert all(s["cargo"] == "SORTEO" for s in sorteo if s["category"] == "CARRO")
+    for s in new:   # lo que no es sorteo se conserva igual
+        o = old[(s["sheet_name"], s["excel_row"])]
+        assert s["macro_area_id"] == o["macro_area_id"] and s["slot_number"] == o["slot_number"]
+        if not s["is_sorteo"]:
+            assert (s["nombre"], s["placa"]) == (o["nombre"], o["placa"])

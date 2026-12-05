@@ -38,7 +38,7 @@ export default function Portal() {
       <div className="mx-auto my-24 max-w-md px-4"><Empty><Lock className="mx-auto mb-3 size-8 text-gris" />{error}</Empty></div>
     </InstitutionalShell>
   )
-  if (!info) return <InstitutionalShell><Spinner /></InstitutionalShell>
+  if (!info) return <InstitutionalShell><Spinner slowNotice /></InstitutionalShell>
 
   const replace = (s: Slot) => setSlots(all => all.map(x => x.id === s.id ? { ...s, editable_fields: x.editable_fields } : x))
 
@@ -62,6 +62,7 @@ export default function Portal() {
       <main className="mx-auto max-w-5xl px-4 py-6">
         <div className="mb-4 rounded-lg bg-tic-50 px-4 py-3 text-sm text-gov ring-1 ring-tic/60">
           Puede actualizar los datos del funcionario y del vehículo en las plazas asignadas a su área, o liberar una plaza si el funcionario sale.
+          No se puede registrar una placa que ya figure en otra plaza del mes.
           El número de plaza, el área y la etiqueta <b>SORTEO</b> los gestiona la administración.
         </div>
 
@@ -96,7 +97,7 @@ export default function Portal() {
                 onSave={patch => portalApi.update(token, s.id, patch)}
                 onRelease={() => portalApi.release(token, s.id)}
                 onSaved={replace}
-                checkPlate={checkPlate(s.id)} />
+                checkPlate={checkPlate(s.id)} blockOnConflict />
             ))}
         </div>
       </main>

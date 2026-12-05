@@ -78,6 +78,36 @@ def clear_fails(email: str):
     _FAILS.pop(email, None)
 
 
+# --- Límite de solicitudes (ventana deslizante, en memoria) ---------------------
+class RateLimiter:
+    def __init__(self, max_hits: int, window_s: int):
+        self.max_hits, self.window = max_hits, timedelta(seconds=window_s)
+        self._hits: dict[str, list[datetime]] = {}
+
+    def hit(self, key: str) -> bool:
+        """Registra un intento; False si la clave ya superó el límite."""
+        now = datetime.now(timezone.utc)
+        hits = [t for t in self._hits.get(key, []) if now - t < self.window]
+        if len(hits) >= self.max_hits:
+            self._hits[key] = hits
+            return False
+        hits.append(now)
+        self._hits[key] = hits
+        return True
+
+    def reset(self):
+        self._hits.clear()
+
+
+def client_ip(request) -> str:
+    """IP del cliente detrás del proxy de Render: la última entrada de X-Forwarded-For es la
+    que agrega el proxy (las anteriores las puede falsear el cliente)."""
+    xff = request.headers.get("x-forwarded-for", "")
+    if xff.strip():
+        return xff.split(",")[-1].strip()
+    return request.client.host if request.client else "desconocida"
+
+
 # --- Usuarios iniciales ---------------------------------------------------------
 def seed_users(db: Session, log=None):
     """Crea los usuarios iniciales si no existen y su contraseña viene por entorno."""

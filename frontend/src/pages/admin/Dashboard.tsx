@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { adminApi, type AuditEntry, type Duplicate, type Occupancy } from '../../api'
 import { useAuth } from '../../auth'
+import { PlateSearch } from '../../components/PlateSearch'
 import { AuditTable } from './Audit'
 import { useAdmin } from './AdminLayout'
 import { Badge, Button, Card, Empty, Spinner, useToast } from '../../components/ui'
@@ -11,7 +12,8 @@ import { CATEGORIES } from '../../lib'
 const REFRESH_MS = 15000
 
 export default function Dashboard() {
-  const { current } = useAdmin()
+  const { current, areas } = useAdmin()
+  const [tick, setTick] = useState(0)
   const { can } = useAuth()
   const canAudit = can('audit')
   const toast = useToast()
@@ -45,12 +47,14 @@ export default function Dashboard() {
           <h1 className="text-2xl font-extrabold text-gov">Vista global · {current.name}</h1>
           <p className="text-sm text-gris">Se actualiza automáticamente cada {REFRESH_MS / 1000} s.</p>
         </div>
-        <Button variant="secondary" onClick={load}><RefreshCw className="size-4" />Actualizar</Button>
+        <Button variant="secondary" onClick={() => { load(); setTick(t => t + 1) }}><RefreshCw className="size-4" />Actualizar</Button>
         <Button loading={exporting} onClick={async () => {
           setExporting(true)
           try { await adminApi.exportPeriod(current) } catch { toast('error', 'No se pudo exportar') } finally { setExporting(false) }
         }}><Download className="size-4" />Exportar Excel</Button>
       </div>
+
+      <PlateSearch period={current} areas={areas} refreshKey={tick} />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {CATEGORIES.map(c => {

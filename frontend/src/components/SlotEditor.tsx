@@ -15,9 +15,10 @@ interface Props {
   onRelease?: () => Promise<SlotUpdateResult> // "Limpiar / Liberar cupo"
   extra?: ReactNode                        // controles extra (admin: área, sorteo)
   areaName?: string | null
+  blockOnConflict?: boolean                // portal: no se puede guardar una placa duplicada
 }
 
-export function SlotEditor({ slot, editable, onSave, onSaved, onRelease, checkPlate, extra, areaName }: Props) {
+export function SlotEditor({ slot, editable, onSave, onSaved, onRelease, checkPlate, extra, areaName, blockOnConflict }: Props) {
   const toast = useToast()
   const [draft, setDraft] = useState<Draft>({})
   const [saving, setSaving] = useState(false)
@@ -29,6 +30,7 @@ export function SlotEditor({ slot, editable, onSave, onSaved, onRelease, checkPl
   const dirty = Object.keys(draft).length > 0
   const hasData = editable.some(f => slot[f as TextField | DayField] != null && !(f === 'cargo' && slot.is_sorteo))
   const canRelease = Boolean(onRelease) && editable.length > 0 && hasData
+  const blocked = Boolean(blockOnConflict) && draft.placa != null && conflicts.length > 0
 
   useEffect(() => { setDraft({}) }, [slot.updated_at])
 
@@ -160,9 +162,13 @@ export function SlotEditor({ slot, editable, onSave, onSaved, onRelease, checkPl
       )}
 
       {conflicts.length > 0 && (
-        <div className="mt-3 flex gap-2 rounded-lg bg-amber-50 p-2.5 text-sm text-amber-900 ring-1 ring-amber-200">
+        <div role="alert" className={cx('mt-3 flex gap-2 rounded-lg p-2.5 text-sm ring-1',
+          blocked ? 'bg-red-50 text-red-800 ring-red-200' : 'bg-amber-50 text-amber-900 ring-amber-200')}>
           <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-          <div>{conflicts.map(c => <div key={c.slot_id}>La placa <b className="font-mono">{c.plate}</b> ya está registrada en {c.ref}{c.area ? ` (${c.area})` : ''}.</div>)}</div>
+          <div>
+            {conflicts.map(c => <div key={c.slot_id}>La placa <b className="font-mono">{c.plate}</b> ya está registrada en {c.ref}{c.area ? ` (${c.area})` : ''}.</div>)}
+            {blocked && <div className="mt-1 font-semibold">No se puede guardar una placa que ya figura en otra plaza este mes.</div>}
+          </div>
         </div>
       )}
 
@@ -177,7 +183,7 @@ export function SlotEditor({ slot, editable, onSave, onSaved, onRelease, checkPl
             )}
             {dirty && (<>
               <Button variant="ghost" onClick={() => { setDraft({}); setConflicts([]) }}><Undo2 className="size-4" />Descartar</Button>
-              <Button loading={saving} onClick={save}><Save className="size-4" />Guardar</Button>
+              <Button loading={saving} disabled={blocked} onClick={save}><Save className="size-4" />Guardar</Button>
             </>)}
           </div>
         </div>

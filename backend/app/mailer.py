@@ -22,6 +22,10 @@ def smtp_configured() -> bool:
     return bool(SMTP_HOST and SMTP_FROM)
 
 
+def _vigencia(hours: int) -> str:
+    return "1 hora" if hours == 1 else f"{hours} horas"
+
+
 def _html(name: str | None, role_label: str, link: str, reset: bool, hours: int) -> str:
     e = html.escape
     saludo = f"Hola, {e(name)}:" if name else "Hola:"
@@ -57,7 +61,7 @@ def _html(name: str | None, role_label: str, link: str, reset: bool, hours: int)
   <tr><td style="padding:32px 32px 8px;color:#333333;font-size:15px;line-height:1.55;font-family:{font};">
     <p style="margin:0 0 14px;">{saludo}</p>
     <p style="margin:0 0 14px;">{intro} <b>{APP_NAME}</b> de la {DEPENDENCIA}.</p>
-    <p style="margin:0 0 22px;">Para continuar, cree su contraseña con el siguiente botón. El enlace es personal y vence en {hours} horas.</p>
+    <p style="margin:0 0 22px;">Para continuar, cree su contraseña con el siguiente botón. El enlace es personal y vence en {_vigencia(hours)}.</p>
     <table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#002552;border-radius:8px;">
       <a href="{e(link)}" style="display:inline-block;padding:12px 26px;color:#ffffff;font-weight:700;font-size:15px;text-decoration:none;font-family:{font};">{cta}</a>
     </td></tr></table>
@@ -83,7 +87,7 @@ def _text(name: str | None, role_label: str, link: str, reset: bool, hours: int)
     what = ("Se solicitó restablecer su contraseña" if reset
             else f"Ha sido invitado(a) con el rol {role_label}")
     return (f"{saludo}\n\n{what} en el aplicativo {APP_NAME} de la {DEPENDENCIA}.\n\n"
-            f"Cree su contraseña en este enlace (vence en {hours} horas):\n{link}\n\n"
+            f"Cree su contraseña en este enlace (vence en {_vigencia(hours)}):\n{link}\n\n"
             "La contraseña debe tener mínimo 8 caracteres, una mayúscula, un número y un carácter especial.\n"
             f"Si no esperaba este correo, ignórelo.\n\n{MINISTERIO}\n")
 

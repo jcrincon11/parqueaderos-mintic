@@ -101,6 +101,8 @@ export const authApi = {
   login: (email: string, password: string) =>
     request<LoginResult>('/api/auth/login', { method: 'POST', body: json({ email, password }) }),
   me: () => request<Me>('/api/auth/me', {}, true),
+  forgot: (email: string) =>
+    request<{ message: string }>('/api/auth/forgot-password', { method: 'POST', body: json({ email }) }),
   invite: (token: string) => request<InviteInfo>(`/api/auth/invite/${encodeURIComponent(token)}`),
   activate: (token: string, password: string) =>
     request<LoginResult>('/api/auth/activate', { method: 'POST', body: json({ token, password }) }),
@@ -120,7 +122,7 @@ export const usersApi = {
 
 export const adminApi = {
   periods: () => request<Period[]>('/api/periods', {}, true),
-  createPeriod: (body: { year: number; month: number; source: 'template' | 'clone'; clone_from_id?: number; activate?: boolean }) =>
+  createPeriod: (body: { year: number; month: number; source: 'template' | 'clone'; clone_from_id?: number; activate?: boolean; clear_sorteo?: boolean }) =>
     request<Period>('/api/periods', { method: 'POST', body: json(body) }, true),
   patchPeriod: (id: number, body: { is_open?: boolean; is_active?: boolean; bici_note_date?: string }) =>
     request<Period>(`/api/periods/${id}`, { method: 'PATCH', body: json(body) }, true),

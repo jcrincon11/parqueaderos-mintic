@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from .. import services as svc
 from ..db import get_db
 from ..models import MacroArea, ParkingSlot, Period
+from ..normalize import extract_plates, normalize_plate_input
 from ..schemas import Conflict, PortalInfo, PortalSlotOut, PeriodOut, SlotOut, SlotPatch, SlotUpdateResult
 
 router = APIRouter(prefix="/api/portal", tags=["portal"])
@@ -77,11 +78,27 @@ def release(code: str, slot_id: int, request: Request, db: Session = Depends(get
     return SlotUpdateResult(slot=SlotOut.model_validate(slot), changed=changed, conflicts=[])
 
 
+def _reject_duplicate_plate(db: Session, period_id: int, slot: ParkingSlot, new_placa: str | None):
+    """Las dependencias no pueden registrar una placa que ya figura en otra plaza del mes."""
+    plates = extract_plates(normalize_plate_input(new_placa))
+    if not plates or set(plates) <= set((slot.plates_norm or "").split(",")):
+        return  # sin placa, o la placa no cambió
+    conflicts = [c for c in svc.plate_conflicts(db, period_id, new_placa, slot.id)
+                 if c["plate"] not in (slot.plates_norm or "").split(",")]
+    if conflicts:
+        where = "; ".join(f"{c['plate']} en {c['ref']}" + (f" ({c['area']})" if c["area"] else "") for c in conflicts)
+        raise HTTPException(409, f"No se puede guardar: la placa ya está asignada este mes — {where}. "
+                                 "Si es un error, comuníquese con la Subdirección Administrativa.")
+
+
 @router.patch("/{code}/slots/{slot_id}", response_model=SlotUpdateResult)
 def update(code: str, slot_id: int, body: SlotPatch, request: Request, db: Session = Depends(get_db)):
     a, p, slot = _editable_slot(code, slot_id, db)
+    changes = body.model_dump(exclude_unset=True)
+    if "placa" in changes:
+        _reject_duplicate_plate(db, p.id, slot, changes["placa"])
     try:
-        changed = svc.apply_slot_changes(db, slot, body.model_dump(exclude_unset=True), f"area:{a.slug}",
+        changed = svc.apply_slot_changes(db, slot, changes, f"area:{a.slug}",
                                          svc.area_editable_fields(slot),
                                          request.client.host if request.client else None)
     except svc.EditError as e:

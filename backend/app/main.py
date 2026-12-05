@@ -1,12 +1,12 @@
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .auth import seed_users
-from .config import CORS_ORIGIN_REGEX, CORS_ORIGINS, TEMPLATE_PATH, log
+from .config import CORS_ORIGIN_REGEX, CORS_ORIGINS, IS_SQLITE, log
 from .db import Base, SessionLocal, engine
-from .mailer import smtp_configured
 from .routers import admin, auth, portal, users
 from .services import seed_macro_areas
 
@@ -20,7 +20,10 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Parqueaderos MinTIC", version="1.1.0", lifespan=lifespan)
+# En producción (PostgreSQL) la documentación interactiva de la API se desactiva salvo ENABLE_API_DOCS=1
+_docs = IS_SQLITE or os.getenv("ENABLE_API_DOCS", "").strip() == "1"
+app = FastAPI(title="Gestión de Parqueaderos", version="1.2.0", lifespan=lifespan,
+              docs_url="/docs" if _docs else None, redoc_url=None, openapi_url="/openapi.json" if _docs else None)
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_origin_regex=CORS_ORIGIN_REGEX,
                    allow_methods=["*"], allow_headers=["*"])
 app.include_router(auth.router)
@@ -31,4 +34,5 @@ app.include_router(portal.router)
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "template_found": TEMPLATE_PATH.is_file(), "smtp_configured": smtp_configured()}
+    # Solo el estado: no se exponen rutas, configuración ni versiones de la infraestructura
+    return {"status": "ok"}

@@ -28,12 +28,14 @@ export default function Periods() {
   const [source, setSource] = useState<'template' | 'clone'>(periods.length ? 'clone' : 'template')
   const [cloneFrom, setCloneFrom] = useState<number | undefined>(periods[0]?.id)
   const [busy, setBusy] = useState(false)
+  const [clearSorteo, setClearSorteo] = useState(false)
 
   async function create(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     try {
-      const p = await adminApi.createPeriod({ year, month, source, clone_from_id: source === 'clone' ? cloneFrom : undefined, activate: true })
+      const p = await adminApi.createPeriod({ year, month, source, clone_from_id: source === 'clone' ? cloneFrom : undefined, activate: true,
+        clear_sorteo: source === 'clone' && clearSorteo })
       await reload(); setCurrentId(p.id)
       toast('ok', `Periodo ${p.name} creado y activado`)
     } catch (err) { toast('error', err instanceof ApiError ? err.message : 'Error') } finally { setBusy(false) }
@@ -58,7 +60,7 @@ export default function Periods() {
           <label className="block"><span className="mb-1 block text-xs font-medium text-gris">Año</span>
             <input type="number" className={cx(inputCls, 'w-28')} value={year} onChange={e => setYear(+e.target.value)} /></label>
           <fieldset className="flex gap-2">
-            {([['clone', 'Clonar mes anterior', Copy], ['template', 'Importar plantilla_base.xlsx', FileSpreadsheet]] as const).map(([k, label, Icon]) => (
+            {([['clone', 'Copiar del mes anterior', Copy], ['template', 'Importar plantilla_base.xlsx', FileSpreadsheet]] as const).map(([k, label, Icon]) => (
               <button type="button" key={k} disabled={k === 'clone' && !periods.length} onClick={() => setSource(k)}
                 className={cx('flex items-center gap-2 rounded-lg px-3 py-2 text-sm ring-1 transition disabled:opacity-40',
                   source === k ? 'bg-tic-50 font-medium text-gov ring-tic/60' : 'bg-white text-slate-600 ring-slate-300 hover:bg-slate-50')}>
@@ -71,6 +73,14 @@ export default function Periods() {
               <select className={cx(inputCls, 'w-48')} value={cloneFrom} onChange={e => setCloneFrom(+e.target.value)}>
                 {periods.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select></label>
+          )}
+          {source === 'clone' && (
+            <label className="flex max-w-xs items-start gap-2 text-sm text-slate-700">
+              <input type="checkbox" className="mt-1" checked={clearSorteo} onChange={e => setClearSorteo(e.target.checked)} />
+              <span>Limpiar asignaciones de sorteo
+                <span className="block text-xs text-gris">Vacía funcionario y vehículo de los cupos de sorteo (quedan listos para el nuevo sorteo). Plazas fijas y demás asignaciones se copian igual.</span>
+              </span>
+            </label>
           )}
           <Button loading={busy}>Crear {MONTHS[month - 1]} {year}</Button>
         </form>

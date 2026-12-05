@@ -48,6 +48,7 @@ cd backend && python -m pytest -q
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SECURITY` | — / `587` / … / `starttls` | envío de invitaciones; sin `SMTP_HOST` el panel muestra el enlace para copiarlo |
 | `TEMPLATE_PATH` | `../plantilla_base.xlsx` | plantilla para importar/exportar |
 | `CORS_ORIGINS` | `http://localhost:5173` | orígenes permitidos, separados por coma |
+| `ENABLE_API_DOCS` | — | `1` para publicar `/docs` en producción (con SQLite local siempre está activo) |
 
 ## Roles (RBAC)
 | Rol | Acceso |
@@ -59,9 +60,13 @@ cd backend && python -m pytest -q
 
 Los usuarios se crean en **Usuarios** (solo admin): se envía un correo con un enlace de un solo uso (`/activar/<token>`) para que la persona cree su contraseña. Política: mínimo 8 caracteres, una mayúscula, un número y un carácter especial. Contraseñas con bcrypt; sesiones JWT HS256 que se invalidan al cambiar clave, rol o estado.
 
+**¿Olvidó su contraseña?** En el login, la persona pide un enlace (`POST /api/auth/forgot-password`). La respuesta es siempre la misma exista o no el correo (no revela cuentas), el enlace vence en 1 hora y es de un solo uso, y hay límite de 3 solicitudes cada 15 min por IP y por correo. Requiere SMTP; sin `SMTP_HOST` solo queda una advertencia en el log.
+
 ## Reglas clave
 - Cada cupo guarda su coordenada inmutable `sheet_name` + `excel_row` (+ `slot_index` 1/2 en las 15 plazas dobles de carro).
 - El portal solo devuelve y permite editar cupos de la macro-área del enlace en el periodo activo; N°, área, SORTEO y plazas fijas son de solo lectura y el servidor rechaza cualquier intento de cambiarlos.
 - Periodo cerrado ⇒ portal en solo lectura (HTTP 423 al intentar guardar).
+- El portal rechaza (HTTP 409) una placa que ya figura en otra plaza del mismo periodo e indica dónde; la administración solo recibe advertencia. Las dependencias solo pueden editar las plazas existentes de su macro-área (no pueden crear cupos).
+- "Copiar del mes anterior" clona el periodo; opcionalmente vacía funcionario y vehículo de los cupos de sorteo (conserva N°, área y la marca/etiqueta SORTEO).
 - Exportación: solo se escriben las celdas cuyo valor cambió; el relleno verde `#92D050` solo se pone/quita si cambió el estado de sorteo. Todo lo demás queda igual que en la plantilla.
 - Toda modificación queda en `audit_logs` (actor, plaza, campo, valor anterior → nuevo, fecha/hora, IP).

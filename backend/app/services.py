@@ -69,15 +69,30 @@ def create_period_from_template(db: Session, year: int, month: int, template: Pa
     return p
 
 
-def clone_period(db: Session, source: Period, year: int, month: int, actor="admin") -> Period:
+# Datos de persona/vehículo que se vacían de los cupos de sorteo al clonar con "limpiar sorteo".
+# Se conservan N°, macro-área, texto de área, la marca de sorteo y la etiqueta SORTEO del cargo (carros).
+SORTEO_CLEAR_FIELDS = ("placa", "plates_norm", "dependencia", "nombre", "observaciones") + DAY_FIELDS
+
+
+def clone_period(db: Session, source: Period, year: int, month: int, actor="admin",
+                 clear_sorteo: bool = False) -> Period:
     p = Period(name=period_name(year, month), year=year, month=month, is_open=True,
                bici_note=source.bici_note, source=f"clone:{source.id}")
     db.add(p)
     db.flush()
     cols = [c.key for c in ParkingSlot.__table__.columns if c.key not in ("id", "period_id", "updated_at")]
+    cleared = 0
     for s in source.slots:
-        db.add(ParkingSlot(period_id=p.id, **{c: getattr(s, c) for c in cols}))
-    audit(db, actor, "create_period", p.id, new=f"{p.name} clonado de {source.name}")
+        data = {c: getattr(s, c) for c in cols}
+        if clear_sorteo and s.is_sorteo and not s.is_fixed:
+            for f in SORTEO_CLEAR_FIELDS:
+                data[f] = None
+            if s.category != Category.CARRO:
+                data["cargo"] = None
+            cleared += 1
+        db.add(ParkingSlot(period_id=p.id, **data))
+    note = f" (sorteo limpiado: {cleared} cupos)" if clear_sorteo else ""
+    audit(db, actor, "create_period", p.id, new=f"{p.name} clonado de {source.name}{note}")
     return p
 
 

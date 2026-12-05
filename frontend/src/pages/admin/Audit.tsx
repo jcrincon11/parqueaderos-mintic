@@ -10,7 +10,7 @@ const ACTIONS: Record<string, string> = {
   activate_period: 'Activación', regen_token: 'Token regenerado', bici_note: 'Nota sorteo', release_slot: 'Cupo liberado',
   invite_user: 'Usuario invitado', activate_user: 'Cuenta activada', update_user: 'Usuario modificado',
   delete_user: 'Usuario eliminado', reset_link: 'Enlace de clave', reset_password: 'Clave restablecida',
-  change_password: 'Cambio de clave',
+  change_password: 'Cambio de clave', forgot_password: 'Recuperación de clave',
 }
 
 function Val({ v }: { v: string | null }) {

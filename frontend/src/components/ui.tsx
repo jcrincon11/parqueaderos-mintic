@@ -1,5 +1,5 @@
-import { LoaderCircle } from 'lucide-react'
-import { createContext, useCallback, useContext, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { LoaderCircle, ServerCog } from 'lucide-react'
+import { createContext, useCallback, useContext, useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(' ')
@@ -58,8 +58,36 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
   )
 }
 
-export function Spinner({ label = 'Cargando…' }: { label?: string }) {
-  return <div className="flex items-center justify-center gap-2 py-16 text-gris"><LoaderCircle className="size-5 animate-spin" />{label}</div>
+/** true cuando `active` lleva más de `ms` en curso (p. ej. el servidor de Render despertando). */
+export function useSlow(active: boolean, ms = 3000) {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (!active) { setSlow(false); return }
+    const t = setTimeout(() => setSlow(true), ms)
+    return () => clearTimeout(t)
+  }, [active, ms])
+  return slow
+}
+
+/** Aviso de "arranque en frío": el plan gratuito de Render suspende el backend por inactividad. */
+export function SlowServerNotice({ active, className }: { active: boolean; className?: string }) {
+  const slow = useSlow(active)
+  if (!slow) return null
+  return (
+    <div role="status" className={cx('flex items-start gap-2 rounded-lg bg-tic-50 px-3 py-2.5 text-sm text-gov ring-1 ring-tic/60', className)}>
+      <ServerCog className="mt-0.5 size-4 shrink-0 text-tic-700" />
+      <span>Conectando con el servidor institucional, esto puede tardar hasta 45 segundos la primera vez…</span>
+    </div>
+  )
+}
+
+export function Spinner({ label = 'Cargando…', slowNotice }: { label?: string; slowNotice?: boolean }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-3 py-16 text-gris">
+      <div className="flex items-center gap-2"><LoaderCircle className="size-5 animate-spin" />{label}</div>
+      {slowNotice && <SlowServerNotice active className="max-w-md" />}
+    </div>
+  )
 }
 
 export function Empty({ children }: { children: ReactNode }) {

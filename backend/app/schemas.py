@@ -33,6 +33,7 @@ class PeriodCreate(BaseModel):
     source: str = Field(pattern="^(template|clone)$")
     clone_from_id: int | None = None
     activate: bool = True
+    clear_sorteo: bool = False   # al clonar: vaciar persona/vehículo de los cupos de sorteo
 
 
 class PeriodPatch(BaseModel):
@@ -180,6 +181,10 @@ class InviteInfo(BaseModel):
 class ActivateIn(BaseModel):
     token: str = Field(min_length=10, max_length=200)
     password: str = Field(min_length=1, max_length=200)
+
+
+class ForgotIn(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
 
 
 class ChangePasswordIn(BaseModel):

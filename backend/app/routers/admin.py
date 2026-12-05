@@ -49,14 +49,14 @@ def create_period(body: PeriodCreate, db: Session = Depends(get_db), user: User 
         raise HTTPException(409, f"Ya existe el periodo {svc.period_name(body.year, body.month)}")
     if body.source == "template":
         if not TEMPLATE_PATH.exists():
-            raise HTTPException(500, f"No se encuentra la plantilla en {TEMPLATE_PATH}")
+            raise HTTPException(500, "No se encuentra la plantilla base en el servidor")
         p = svc.create_period_from_template(db, body.year, body.month, TEMPLATE_PATH, actor_of(user))
     else:
         src = db.get(Period, body.clone_from_id) if body.clone_from_id else db.scalar(
             select(Period).order_by(Period.year.desc(), Period.month.desc()))
         if not src:
             raise HTTPException(400, "No hay periodo previo para clonar")
-        p = svc.clone_period(db, src, body.year, body.month, actor_of(user))
+        p = svc.clone_period(db, src, body.year, body.month, actor_of(user), clear_sorteo=body.clear_sorteo)
     if body.activate:
         svc.set_active(db, p)
     try:

@@ -1,19 +1,30 @@
 """Inicio de sesión, perfil, activación de cuenta y cambio de contraseña."""
-from datetime import datetime, timezone
+import logging
+from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import mailer
 from .. import services as svc
-from ..auth import check_locked, clear_fails, current_user, register_fail, role_permissions
+from ..auth import RateLimiter, check_locked, clear_fails, client_ip, current_user, register_fail, role_permissions
+from ..config import FRONTEND_URL
 from ..db import get_db
 from ..models import User
-from ..schemas import ActivateIn, ChangePasswordIn, InviteInfo, LoginIn, LoginOut, MeOut
+from ..schemas import ActivateIn, ChangePasswordIn, ForgotIn, InviteInfo, LoginIn, LoginOut, MeOut
 from ..security import (
-    burn_time, create_session_token, hash_invite_token, hash_password, normalize_email, password_problems,
-    verify_password,
+    ROLE_LABELS, burn_time, create_session_token, hash_invite_token, hash_password, new_invite_token,
+    normalize_email, password_problems, verify_password,
 )
+
+log = logging.getLogger("parqueaderos.auth")
+RESET_HOURS = 1
+FORGOT_MESSAGE = ("Si el correo está registrado en el sistema, recibirás en unos minutos un enlace para restablecer "
+                  "tu contraseña. Revisa también tu carpeta de correo no deseado.")
+# Máximo 3 solicitudes cada 15 minutos, por IP y por correo
+forgot_by_ip = RateLimiter(3, 15 * 60)
+forgot_by_email = RateLimiter(3, 15 * 60)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -94,3 +105,31 @@ def change_password(body: ChangePasswordIn, user: User = Depends(current_user), 
     db.commit()
     token, exp = create_session_token(user.id, user.role, user.token_version)
     return LoginOut(access_token=token, expires_at=exp, user=me_out(user))
+
+
+@router.post("/forgot-password")
+def forgot_password(body: ForgotIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)):
+    """Recuperación autónoma de contraseña.
+
+    Responde siempre lo mismo (exista o no el correo) para no revelar qué cuentas existen;
+    el correo se envía en segundo plano para que el tiempo de respuesta tampoco lo delate.
+    """
+    email = normalize_email(body.email)
+    ip_ok = forgot_by_ip.hit(client_ip(request))
+    email_ok = forgot_by_email.hit(email)
+    if not (ip_ok and email_ok):
+        raise HTTPException(429, "Demasiadas solicitudes. Espere 15 minutos e intente de nuevo.")
+
+    user = db.scalar(select(User).where(User.email == email))
+    if user and user.is_active:
+        if not mailer.smtp_configured():
+            log.warning("Recuperación de contraseña solicitada pero SMTP no está configurado (SMTP_HOST vacío)")
+        else:
+            token, token_hash = new_invite_token()
+            user.invite_token_hash = token_hash
+            user.invite_expires_at = datetime.now(timezone.utc) + timedelta(hours=RESET_HOURS)
+            svc.audit(db, user.email, "forgot_password", field=user.email)
+            db.commit()
+            background.add_task(mailer.send_invite, user.email, user.name, ROLE_LABELS.get(user.role, user.role),
+                                f"{FRONTEND_URL}/activar/{token}", True, RESET_HOURS)
+    return {"message": FORGOT_MESSAGE}
