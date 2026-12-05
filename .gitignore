@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+backend/*.db
+frontend/node_modules/
+frontend/dist/
+scripts/*.log
+scripts/dump.txt
+.env
+.antigravity/ 

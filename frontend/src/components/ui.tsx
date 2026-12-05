@@ -1,0 +1,96 @@
+import { LoaderCircle } from 'lucide-react'
+import { createContext, useCallback, useContext, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+
+export function cx(...c: (string | false | null | undefined)[]) {
+  return c.filter(Boolean).join(' ')
+}
+
+type Variant = 'primary' | 'secondary' | 'danger' | 'ghost'
+const VARIANTS: Record<Variant, string> = {
+  primary: 'bg-gov text-white hover:bg-gov-700 shadow-sm',
+  secondary: 'bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50',
+  danger: 'bg-white text-red-600 ring-1 ring-red-200 hover:bg-red-50',
+  ghost: 'text-slate-600 hover:bg-slate-100',
+}
+
+export function Button({ variant = 'primary', loading, className, children, disabled, ...rest }:
+  ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; loading?: boolean }) {
+  return (
+    <button
+      {...rest}
+      disabled={disabled || loading}
+      className={cx('inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tic disabled:opacity-50 disabled:cursor-not-allowed',
+        VARIANTS[variant], className)}
+    >
+      {loading && <LoaderCircle className="size-4 animate-spin" />}
+      {children}
+    </button>
+  )
+}
+
+export function Card({ className, children }: { className?: string; children: ReactNode }) {
+  return <div className={cx('rounded-xl bg-white ring-1 ring-slate-200 shadow-sm', className)}>{children}</div>
+}
+
+const BADGE = {
+  slate: 'bg-slate-100 text-slate-700 ring-slate-200',
+  green: 'bg-sorteo-50 text-sorteo-800 ring-sorteo',
+  amber: 'bg-amber-50 text-amber-800 ring-amber-200',
+  red: 'bg-red-50 text-red-700 ring-red-200',
+  indigo: 'bg-gov-50 text-gov ring-gov/20',
+  tic: 'bg-tic-50 text-tic-700 ring-tic/60',
+  emerald: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+}
+export function Badge({ tone = 'slate', children, className }: { tone?: keyof typeof BADGE; children: ReactNode; className?: string }) {
+  return <span className={cx('inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium ring-1 ring-inset whitespace-nowrap', BADGE[tone], className)}>{children}</span>
+}
+
+export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label?: string; disabled?: boolean }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)}
+      className="inline-flex items-center gap-2 text-sm disabled:opacity-50">
+      <span className={cx('relative h-6 w-11 rounded-full transition', checked ? 'bg-tic' : 'bg-slate-300')}>
+        <span className={cx('absolute top-0.5 size-5 rounded-full bg-white shadow transition-all', checked ? 'left-5.5' : 'left-0.5')} />
+      </span>
+      {label && <span className="font-medium text-slate-700">{label}</span>}
+    </button>
+  )
+}
+
+export function Spinner({ label = 'Cargando…' }: { label?: string }) {
+  return <div className="flex items-center justify-center gap-2 py-16 text-gris"><LoaderCircle className="size-5 animate-spin" />{label}</div>
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center text-sm text-gris">{children}</div>
+}
+
+export const inputCls = 'w-full rounded-lg border-0 bg-white px-2.5 py-1.5 text-sm ring-1 ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-tic disabled:bg-slate-50 disabled:text-gris'
+
+// --- Toasts -----------------------------------------------------------------
+type Toast = { id: number; tone: 'ok' | 'error' | 'warn'; text: string }
+const ToastCtx = createContext<(tone: Toast['tone'], text: string) => void>(() => {})
+export const useToast = () => useContext(ToastCtx)
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const push = useCallback((tone: Toast['tone'], text: string) => {
+    const id = Date.now() + Math.random()
+    setToasts(t => [...t, { id, tone, text }])
+    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), tone === 'ok' ? 2500 : 6000)
+  }, [])
+  return (
+    <ToastCtx.Provider value={push}>
+      {children}
+      <div className="fixed bottom-4 right-4 z-50 flex w-80 flex-col gap-2" aria-live="polite">
+        {toasts.map(t => (
+          <div key={t.id} className={cx('rounded-lg px-4 py-3 text-sm shadow-lg ring-1',
+            t.tone === 'ok' && 'bg-emerald-600 text-white ring-emerald-700',
+            t.tone === 'error' && 'bg-red-600 text-white ring-red-700',
+            t.tone === 'warn' && 'bg-amber-50 text-amber-900 ring-amber-300')}>{t.text}</div>
+        ))}
+      </div>
+    </ToastCtx.Provider>
+  )
+}

@@ -1,0 +1,24 @@
+@import "tailwindcss";
+
+/* Identidad visual institucional (Manual 2024) */
+@theme {
+  --font-sans: "Nunito Sans", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+
+  --color-gov: #002552;          /* Azul institucional web: GOV.CO, header, footer */
+  --color-gov-700: #001a3b;      /* hover */
+  --color-gov-50: #e8eef6;
+  --color-tic: #E8A045;          /* Naranja/ocre TIC: acentos, bordes, activos */
+  --color-tic-50: #fdf4e8;
+  --color-tic-700: #8a5512;      /* ocre oscuro para texto sobre fondo claro (contraste AA) */
+  --color-gris: #585756;         /* Gris institucional: texto secundario */
+
+  --color-sorteo: #92D050;       /* verde de sorteo del Excel */
+  --color-sorteo-50: #f1f9e8;
+  --color-sorteo-800: #3d6b12;
+
+  --color-flag-yellow: #FFC800;
+  --color-flag-blue: #003189;
+  --color-flag-red: #D80025;
+}
+
+body { @apply bg-slate-50 font-sans text-slate-800 antialiased; }

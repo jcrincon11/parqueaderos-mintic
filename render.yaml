@@ -1,0 +1,24 @@
+# Blueprint de Render para el backend FastAPI.
+# rootDir = backend: la plantilla se busca en la raíz del repo y, si no existe, en backend/
+# (ver backend/app/config.py -> _resolve_template). Render clona el repo completo, así que
+# plantilla_base.xlsx de la raíz siempre está disponible.
+services:
+  - type: web
+    name: parqueaderos-api
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install -r requirements.txt "psycopg[binary]>=3.2"
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: DATABASE_URL        # cadena de conexión de Supabase/PostgreSQL
+        sync: false
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: CORS_ORIGINS        # p. ej. https://parqueaderos.vercel.app
+        sync: false
+      - key: CORS_ORIGIN_REGEX   # opcional, previews: ^https://parqueaderos-.*\.vercel\.app$
+        sync: false

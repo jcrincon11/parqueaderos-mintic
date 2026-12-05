@@ -1,0 +1,97 @@
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Index,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+class MacroArea(Base):
+    __tablename__ = "macro_areas"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(80), unique=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+    # código público del enlace: "<slug>-<hex>". Se regenera si se filtra.
+    access_code: Mapped[str] = mapped_column(String(120), unique=True, index=True)
+    token_updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Period(Base):
+    __tablename__ = "periods"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(60), unique=True)   # "Diciembre 2026"
+    year: Mapped[int] = mapped_column(Integer)
+    month: Mapped[int] = mapped_column(Integer)
+    is_open: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=False)  # el que ven los enlaces
+    bici_note: Mapped[str | None] = mapped_column(Text)               # texto de BICICLETAS!H3
+    source: Mapped[str] = mapped_column(String(40))                   # "template" | "clone:<id>"
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    slots: Mapped[list["ParkingSlot"]] = relationship(back_populates="period", cascade="all, delete-orphan")
+    __table_args__ = (UniqueConstraint("year", "month"),)
+
+
+class ParkingSlot(Base):
+    """Un cupo = una fila exacta del Excel en un periodo."""
+    __tablename__ = "parking_slots"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    period_id: Mapped[int] = mapped_column(ForeignKey("periods.id", ondelete="CASCADE"), index=True)
+    macro_area_id: Mapped[int | None] = mapped_column(ForeignKey("macro_areas.id", ondelete="SET NULL"), index=True)
+
+    # Coordenada exacta (inmutable)
+    sheet_name: Mapped[str] = mapped_column(String(60))
+    excel_row: Mapped[int] = mapped_column(Integer)
+    category: Mapped[str] = mapped_column(String(20), index=True)    # CARRO|MOTO|PATINETA|BICICLETA
+    slot_number: Mapped[int | None] = mapped_column(Integer)         # None en MOTOS filas 56-58
+    slot_index: Mapped[int] = mapped_column(Integer, default=1)      # sub-cupo 1/2 en plazas dobles
+    is_double: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    # Solo admin
+    area_label: Mapped[str | None] = mapped_column(Text)             # texto original columna de área
+    is_sorteo: Mapped[bool] = mapped_column(Boolean, default=False)  # etiqueta SORTEO / relleno verde
+    is_fixed: Mapped[bool] = mapped_column(Boolean, default=False)   # discapacitados, visitantes...
+
+    # Editables por el enlace del área (según categoría)
+    placa: Mapped[str | None] = mapped_column(Text)
+    plates_norm: Mapped[str | None] = mapped_column(Text, index=True)  # "ABC123,XYZ789" para duplicados
+    cargo: Mapped[str | None] = mapped_column(Text)
+    dependencia: Mapped[str | None] = mapped_column(Text)
+    nombre: Mapped[str | None] = mapped_column(Text)
+    observaciones: Mapped[str | None] = mapped_column(Text)
+    day_mon: Mapped[str | None] = mapped_column(String(8))
+    day_tue: Mapped[str | None] = mapped_column(String(8))
+    day_wed: Mapped[str | None] = mapped_column(String(8))
+    day_thu: Mapped[str | None] = mapped_column(String(8))
+    day_fri: Mapped[str | None] = mapped_column(String(8))
+
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    period: Mapped[Period] = relationship(back_populates="slots")
+    macro_area: Mapped[MacroArea | None] = relationship()
+
+    __table_args__ = (
+        UniqueConstraint("period_id", "sheet_name", "excel_row", name="uq_slot_coord"),
+        Index("ix_slot_period_area", "period_id", "macro_area_id"),
+    )
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    period_id: Mapped[int | None] = mapped_column(ForeignKey("periods.id", ondelete="CASCADE"), index=True)
+    slot_id: Mapped[int | None] = mapped_column(ForeignKey("parking_slots.id", ondelete="SET NULL"))
+    actor: Mapped[str] = mapped_column(String(120))      # "admin" | "area:viceministerio-ctv"
+    action: Mapped[str] = mapped_column(String(40))      # update_slot | create_period | regen_token ...
+    slot_ref: Mapped[str | None] = mapped_column(String(80))  # "VEHICULOS!F12 (Plaza 11 - Cupo 1)"
+    field: Mapped[str | None] = mapped_column(String(40))
+    old_value: Mapped[str | None] = mapped_column(Text)
+    new_value: Mapped[str | None] = mapped_column(Text)
+    ip: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)

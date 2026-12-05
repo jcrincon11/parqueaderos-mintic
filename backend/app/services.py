@@ -1,0 +1,203 @@
+import secrets
+from collections import defaultdict
+from pathlib import Path
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from .excel_import import read_template
+from .layout import AREA_EDITABLE, BICI_NOTE_TEMPLATE, DAY_FIELDS, Category
+from .models import AuditLog, MacroArea, ParkingSlot, Period
+from .normalize import MACRO_AREAS, clean_text, extract_plates, normalize_plate_input
+
+MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto",
+          "Septiembre", "Octubre", "Noviembre", "Diciembre"]
+
+SLOT_DATA_FIELDS = ("placa", "cargo", "dependencia", "nombre", "observaciones") + DAY_FIELDS
+ADMIN_FIELDS = SLOT_DATA_FIELDS + ("area_label", "is_sorteo", "is_fixed", "macro_area_id")
+
+
+def new_access_code(slug: str) -> str:
+    return f"{slug}-{secrets.token_hex(6)}"
+
+
+def seed_macro_areas(db: Session):
+    existing = {a.slug for a in db.scalars(select(MacroArea))}
+    for slug, name in MACRO_AREAS:
+        if slug not in existing:
+            db.add(MacroArea(slug=slug, name=name, access_code=new_access_code(slug)))
+    db.commit()
+
+
+def slot_ref(s: ParkingSlot) -> str:
+    sheet = s.sheet_name.strip()
+    if s.slot_number is None:
+        return f"{sheet} fila {s.excel_row} (sin N°)"
+    label = f"Plaza {s.slot_number}"
+    if s.is_double:
+        label += f" - Cupo {s.slot_index}"
+    return f"{sheet} fila {s.excel_row} ({label})"
+
+
+def audit(db: Session, actor: str, action: str, period_id=None, slot: ParkingSlot | None = None,
+          field=None, old=None, new=None, ip=None):
+    db.add(AuditLog(actor=actor, action=action, period_id=period_id,
+                    slot_id=slot.id if slot else None, slot_ref=slot_ref(slot) if slot else None,
+                    field=field, old_value=None if old is None else str(old),
+                    new_value=None if new is None else str(new), ip=ip))
+
+
+# --- Periodos ---------------------------------------------------------------
+def period_name(year: int, month: int) -> str:
+    return f"{MONTHS[month - 1]} {year}"
+
+
+def create_period_from_template(db: Session, year: int, month: int, template: Path, actor="admin") -> Period:
+    res = read_template(template)
+    areas = {a.slug: a.id for a in db.scalars(select(MacroArea))}
+    p = Period(name=period_name(year, month), year=year, month=month, is_open=True,
+               bici_note=res.bici_note, source="template")
+    db.add(p)
+    db.flush()
+    for r in res.slots:
+        d = r.as_dict()
+        slug = d.pop("macro_area_slug")
+        s = ParkingSlot(period_id=p.id, macro_area_id=areas.get(slug) if slug else None, **d)
+        s.plates_norm = ",".join(extract_plates(s.placa)) or None
+        db.add(s)
+    audit(db, actor, "create_period", p.id, new=f"{p.name} desde plantilla ({len(res.slots)} cupos)")
+    return p
+
+
+def clone_period(db: Session, source: Period, year: int, month: int, actor="admin") -> Period:
+    p = Period(name=period_name(year, month), year=year, month=month, is_open=True,
+               bici_note=source.bici_note, source=f"clone:{source.id}")
+    db.add(p)
+    db.flush()
+    cols = [c.key for c in ParkingSlot.__table__.columns if c.key not in ("id", "period_id", "updated_at")]
+    for s in source.slots:
+        db.add(ParkingSlot(period_id=p.id, **{c: getattr(s, c) for c in cols}))
+    audit(db, actor, "create_period", p.id, new=f"{p.name} clonado de {source.name}")
+    return p
+
+
+def set_active(db: Session, period: Period):
+    db.execute(update(Period).values(is_active=False))
+    period.is_active = True
+
+
+# --- Edición de cupos -------------------------------------------------------
+class EditError(ValueError):
+    pass
+
+
+def _normalize_value(field: str, value):
+    if field == "placa":
+        return normalize_plate_input(value)
+    if field in DAY_FIELDS:
+        v = clean_text(value)
+        if v is None:
+            return None
+        v = v.upper()
+        if v not in ("1", "DISP"):
+            raise EditError(f"{field}: solo se permite '1' o 'DISP'")
+        return v
+    if field in ("is_sorteo", "is_fixed"):
+        return bool(value)
+    if field == "macro_area_id":
+        return value
+    return clean_text(value)
+
+
+def area_editable_fields(slot: ParkingSlot) -> tuple[str, ...]:
+    fields = AREA_EDITABLE[Category(slot.category)]
+    if slot.category == Category.CARRO and slot.is_sorteo:
+        fields = tuple(f for f in fields if f != "cargo")  # la etiqueta SORTEO es de solo lectura
+    return fields
+
+
+def apply_slot_changes(db: Session, slot: ParkingSlot, changes: dict, actor: str, allowed: tuple[str, ...],
+                       ip: str | None = None) -> list[str]:
+    forbidden = set(changes) - set(allowed)
+    if forbidden:
+        raise EditError(f"Campos no editables: {', '.join(sorted(forbidden))}")
+    changed = []
+    for field, raw in changes.items():
+        new = _normalize_value(field, raw)
+        old = getattr(slot, field)
+        if old == new:
+            continue
+        setattr(slot, field, new)
+        audit(db, actor, "update_slot", slot.period_id, slot, field, old, new, ip)
+        changed.append(field)
+        if field == "placa":
+            slot.plates_norm = ",".join(extract_plates(new)) or None
+        if field == "is_sorteo" and slot.category == Category.CARRO:
+            # en VEHICULOS la etiqueta SORTEO vive en la columna D (CARGO)
+            target = "SORTEO" if new else None
+            if slot.cargo != target and (new or (slot.cargo or "").upper() == "SORTEO"):
+                audit(db, actor, "update_slot", slot.period_id, slot, "cargo", slot.cargo, target, ip)
+                slot.cargo = target
+    return changed
+
+
+def release_slot(db: Session, slot: ParkingSlot, actor: str, ip: str | None = None) -> list[str]:
+    """Libera el cupo (funcionario retirado): vacía datos de persona y vehículo.
+
+    Nunca toca N°, macro-área, SORTEO ni la etiqueta SORTEO del cargo en carros de sorteo.
+    """
+    fields = area_editable_fields(slot)
+    changes = {f: None for f in fields if getattr(slot, f) is not None}
+    changed = apply_slot_changes(db, slot, changes, actor, fields, ip)
+    if changed:
+        audit(db, actor, "release_slot", slot.period_id, slot, new="cupo liberado", ip=ip)
+    return changed
+
+
+# --- Consultas ----------------------------------------------------------------
+def find_duplicates(db: Session, period_id: int) -> dict[str, list[ParkingSlot]]:
+    seen: dict[str, list[ParkingSlot]] = defaultdict(list)
+    for s in db.scalars(select(ParkingSlot).where(ParkingSlot.period_id == period_id,
+                                                  ParkingSlot.plates_norm.is_not(None))):
+        for p in s.plates_norm.split(","):
+            seen[p].append(s)
+    return {p: v for p, v in seen.items() if len(v) > 1}
+
+
+def plate_conflicts(db: Session, period_id: int, placa: str | None, exclude_slot_id: int | None) -> list[dict]:
+    plates = extract_plates(normalize_plate_input(placa))
+    if not plates:
+        return []
+    out = []
+    for s in db.scalars(select(ParkingSlot).where(ParkingSlot.period_id == period_id,
+                                                  ParkingSlot.plates_norm.is_not(None))):
+        if s.id == exclude_slot_id:
+            continue
+        hit = set(plates) & set(s.plates_norm.split(","))
+        if hit:
+            out.append({"plate": sorted(hit)[0], "slot_id": s.id, "ref": slot_ref(s),
+                        "area": s.macro_area.name if s.macro_area else None})
+    return out
+
+
+def is_occupied(s: ParkingSlot) -> bool:
+    if s.category == Category.PATINETA:
+        return bool(s.nombre)
+    return bool(s.nombre or s.placa)
+
+
+def occupancy(db: Session, period_id: int) -> list[dict]:
+    stats: dict[str, dict] = {}
+    for s in db.scalars(select(ParkingSlot).where(ParkingSlot.period_id == period_id)):
+        st = stats.setdefault(s.category, {"category": s.category, "total": 0, "occupied": 0,
+                                           "sorteo": 0, "unassigned": 0})
+        st["total"] += 1
+        st["occupied"] += is_occupied(s)
+        st["sorteo"] += s.is_sorteo
+        st["unassigned"] += s.macro_area_id is None
+    order = [c.value for c in Category]
+    return sorted(stats.values(), key=lambda x: order.index(x["category"]))
+
+
+def bici_note_for(fecha: str) -> str:
+    return BICI_NOTE_TEMPLATE.format(fecha=fecha.strip())
