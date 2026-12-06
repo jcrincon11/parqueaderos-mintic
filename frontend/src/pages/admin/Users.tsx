@@ -29,7 +29,7 @@ function InviteBox({ r, onClose }: { r: InviteResult; onClose: () => void }) {
   const mail = r.email_sent
     ? <><MailCheck className="size-4 shrink-0 text-emerald-700" />Correo enviado a {r.user.email}. También puede entregarle estos datos directamente:</>
     : <><MailWarning className="size-4 shrink-0 text-tic-700" />
-      {r.smtp_configured ? 'No se pudo enviar el correo' : 'El envío de correo (SMTP) aún no está configurado'}: entregue estos datos a {r.user.email}</>
+      {r.smtp_configured ? 'No se pudo enviar el correo' : 'El envío de correo aún no está configurado'}: entregue estos datos a {r.user.email}</>
   return (
     <div className="rounded-lg border-l-4 border-tic bg-tic-50 p-4 text-sm ring-1 ring-tic/40">
       <p className="mb-3 flex items-center gap-2 font-semibold text-gov">{mail}</p>

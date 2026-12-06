@@ -141,7 +141,7 @@ def forgot_password(body: ForgotIn, request: Request, background: BackgroundTask
     user = db.scalar(select(User).where(User.email == email))
     if user and user.is_active:
         if not mailer.smtp_configured():
-            log.warning("Recuperación de contraseña solicitada pero SMTP no está configurado (SMTP_HOST vacío)")
+            log.warning("Recuperación de contraseña solicitada pero no hay correo configurado (BREVO_API_KEY o SMTP_HOST)")
         else:
             token, token_hash = new_invite_token()
             user.invite_token_hash = token_hash

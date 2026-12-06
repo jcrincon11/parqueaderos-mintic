@@ -45,6 +45,7 @@ cd backend && python -m pytest -q
 | `ALLOWED_EMAIL_DOMAINS` | `mintic.gov.co` | dominios que se pueden invitar (vacío = cualquiera) |
 | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` | `jcrincon@mintic.gov.co` / — | administrador inicial (se crea al arrancar si no existe) |
 | `SEED_EDITOR_EMAIL` / `SEED_EDITOR_PASSWORD` | `kbolivar@mintic.gov.co` / — | editor inicial |
+| `BREVO_API_KEY` | — | envío de correos por la API HTTPS de Brevo (puerto 443). Tiene prioridad sobre SMTP; es la opción para Render gratuito, que bloquea los puertos 25/465/587. El remitente es `SMTP_FROM` (debe estar verificado en Brevo) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SECURITY` | — / `587` / … / `starttls` | envío de bienvenidas, enlaces y recuperación; sin `SMTP_HOST` el panel muestra la contraseña temporal o el enlace para copiarlos |
 | `TEMPLATE_PATH` | `../plantilla_base.xlsx` | plantilla para importar/exportar |
 | `CORS_ORIGINS` | `http://localhost:5173` | orígenes permitidos, separados por coma |
@@ -60,7 +61,7 @@ cd backend && python -m pytest -q
 
 Los usuarios se crean en **Usuarios** (solo admin): el sistema genera una **contraseña temporal** (primera palabra del nombre o del correo + carácter especial + 4 dígitos aleatorios, p. ej. `Nombre#1234`), la muestra una sola vez para copiarla y, si SMTP está configurado, la envía en el correo de bienvenida. La persona ingresa de inmediato y verá un aviso recomendando cambiarla en **Mi cuenta** (`must_change_password`). Para restablecer el acceso, el admin elige *Clave temporal* (nueva contraseña temporal, cierra sesiones) o *Enlace* (enlace de un solo uso `/activar/<token>` para que la persona cree su contraseña). Cualquier usuario puede editar su nombre en **Mi cuenta** (`PATCH /api/auth/me`); el admin puede editar el de todos, incluido el suyo. Política: mínimo 8 caracteres, una mayúscula, un número y un carácter especial. Contraseñas con bcrypt; sesiones JWT HS256 que se invalidan al cambiar clave, rol o estado.
 
-**¿Olvidó su contraseña?** En el login, la persona pide un enlace (`POST /api/auth/forgot-password`). La respuesta es siempre la misma exista o no el correo (no revela cuentas), el enlace es de un solo uso (se anula al usarse, al pedir otro o al cambiar la contraseña), y hay límite de 3 solicitudes cada 15 min por IP y por correo. Requiere SMTP; sin `SMTP_HOST` solo queda una advertencia en el log.
+**¿Olvidó su contraseña?** En el login, la persona pide un enlace (`POST /api/auth/forgot-password`). La respuesta es siempre la misma exista o no el correo (no revela cuentas), el enlace es de un solo uso (se anula al usarse, al pedir otro o al cambiar la contraseña), y hay límite de 3 solicitudes cada 15 min por IP y por correo. Requiere correo configurado (`BREVO_API_KEY` o SMTP); sin él solo queda una advertencia en el log.
 
 ## Reglas clave
 - Cada cupo guarda su coordenada inmutable `sheet_name` + `excel_row` (+ `slot_index` 1/2 en las 15 plazas dobles de carro).

@@ -54,7 +54,12 @@ LINK_VALID_DAYS = float(os.getenv("LINK_VALID_DAYS", "30"))
 # URL pública del frontend (para los enlaces de activación de los correos)
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173").strip().rstrip("/")
 
-# --- Correo (SMTP) ----------------------------------------------------------
+# --- Correo ------------------------------------------------------------------
+# Prioridad: API HTTPS de Brevo (puerto 443; Render gratuito bloquea 25/465/587).
+# Sin BREVO_API_KEY se usa SMTP. SMTP_FROM es el remitente en ambos casos (en Brevo debe
+# ser un remitente verificado).
+BREVO_API_KEY = os.getenv("BREVO_API_KEY", "").strip()
+BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
 SMTP_HOST = os.getenv("SMTP_HOST", "").strip()
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587") or 587)
 SMTP_USER = os.getenv("SMTP_USER", "").strip()

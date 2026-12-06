@@ -39,7 +39,10 @@ services:
         value: kbolivar@mintic.gov.co
       - key: SEED_EDITOR_PASSWORD
         sync: false
-      # --- Correo SMTP (invitaciones). Sin SMTP_HOST el panel muestra el enlace para copiar ---
+      # --- Correo. Render gratuito bloquea los puertos SMTP: usar la API HTTPS de Brevo ---
+      - key: BREVO_API_KEY       # si existe, tiene prioridad sobre SMTP; requiere SMTP_FROM verificado en Brevo
+        sync: false
+      # --- Respaldo SMTP (local o plan pago). Sin correo el panel muestra el enlace para copiar ---
       - key: SMTP_HOST           # p. ej. smtp.office365.com
         sync: false
       - key: SMTP_PORT           # 587 (STARTTLS) o 465 (SSL)

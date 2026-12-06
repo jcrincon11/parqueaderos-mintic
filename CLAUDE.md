@@ -7,7 +7,7 @@
 
 ## Arquitectura de producción
 - Base de datos: Supabase PostgreSQL (`https://ilfooueifetfomwrexbg.supabase.co`) vía Shared Pooler IPv4 `aws-0-us-east-2.pooler.supabase.com:6543` (modo transacción: sin sentencias preparadas, ver `backend/app/db.py`). Las tablas se crean con `create_all` al arrancar: una columna nueva en una tabla existente requiere migración manual.
-- Backend: Render, servicio `parqueaderos-api` (`render.yaml`, plan gratuito con arranque en frío). Secretos solo como variables cifradas en Render: `DATABASE_URL`, `JWT_SECRET`, `SEED_*`, `SMTP_*`; además `FRONTEND_URL`.
+- Backend: Render, servicio `parqueaderos-api` (`render.yaml`, plan gratuito con arranque en frío). Secretos solo como variables cifradas en Render: `DATABASE_URL`, `JWT_SECRET`, `SEED_*`, `BREVO_API_KEY`, `SMTP_*`; además `FRONTEND_URL`.
 - Frontend: Vercel `https://parqueaderos-mintic.vercel.app`, desde `frontend/`.
 - `git push origin main` despliega ambos automáticamente.
 

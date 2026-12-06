@@ -1,17 +1,22 @@
-"""Correos del sistema por SMTP con una única plantilla institucional.
+"""Correos del sistema con una única plantilla institucional.
 
-Tipos: invitación / restablecimiento (enlace), bienvenida con contraseña temporal y
-notificaciones de envío de las macro-áreas. Si SMTP no está configurado no se envía nada:
-el panel muestra el enlace o la contraseña para copiarlos.
+Transporte: API HTTPS de Brevo si existe `BREVO_API_KEY` (Render gratuito bloquea los puertos
+SMTP salientes); si no, SMTP clásico. Tipos: invitación / restablecimiento (enlace), bienvenida
+con contraseña temporal y notificaciones de envío de las macro-áreas. Si no hay transporte
+configurado no se envía nada: el panel muestra el enlace o la contraseña para copiarlos.
 """
 import html
+import json
 import logging
 import smtplib
 import ssl
+import urllib.error
+import urllib.request
 from email.message import EmailMessage
 from email.utils import formataddr
 
-from .config import FRONTEND_URL, SMTP_FROM, SMTP_HOST, SMTP_PASSWORD, SMTP_PORT, SMTP_SECURITY, SMTP_USER
+from .config import (BREVO_API_KEY, BREVO_API_URL, FRONTEND_URL, SMTP_FROM, SMTP_HOST, SMTP_PASSWORD,
+                     SMTP_PORT, SMTP_SECURITY, SMTP_USER)
 
 log = logging.getLogger("parqueaderos.mail")
 
@@ -27,7 +32,8 @@ PANEL_URL = f"{FRONTEND_URL}/admin"
 
 
 def smtp_configured() -> bool:
-    return bool(SMTP_HOST and SMTP_FROM)
+    """Hay un transporte de correo disponible (API de Brevo o SMTP)."""
+    return bool(BREVO_API_KEY) or bool(SMTP_HOST and SMTP_FROM)
 
 
 def _page(name: str | None, body: str, cta: str, link: str, note: str = "") -> str:
@@ -225,12 +231,56 @@ def send_notice(recipients: list[tuple[str, str | None]], content: tuple[str, st
     return sent
 
 
+SENDER_NAME = f"{APP_NAME} - {DEPENDENCIA}"
+
+
 def _send(to: str, subject: str, text: str, html_body: str) -> bool:
+    if BREVO_API_KEY:
+        return _send_brevo(to, subject, text, html_body)
     if not smtp_configured():
         return False
+    return _send_smtp(to, subject, text, html_body)
+
+
+def _send_brevo(to: str, subject: str, text: str, html_body: str) -> bool:
+    """POST https://api.brevo.com/v3/smtp/email (puerto 443). True si Brevo aceptó el correo."""
+    if not SMTP_FROM:
+        log.error("No se pudo enviar el correo a %s: falta SMTP_FROM (remitente verificado en Brevo)", to)
+        return False
+    payload = {
+        "sender": {"name": SENDER_NAME, "email": SMTP_FROM},
+        "to": [{"email": to}],
+        "subject": subject,
+        "htmlContent": html_body,
+        "textContent": text,
+    }
+    req = urllib.request.Request(
+        BREVO_API_URL, data=json.dumps(payload).encode("utf-8"), method="POST",
+        headers={"api-key": BREVO_API_KEY, "Content-Type": "application/json", "Accept": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            status = getattr(resp, "status", None) or resp.getcode()
+            if 200 <= status < 300:
+                return True
+            log.error("Brevo rechazó el correo a %s: HTTP %s", to, status)
+            return False
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = exc.read().decode("utf-8", "replace")[:500]
+        except Exception:  # noqa: BLE001
+            detail = ""
+        log.error("Brevo rechazó el correo a %s: HTTP %s %s", to, exc.code, detail)
+        return False
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        log.error("No se pudo contactar la API de Brevo para %s: %s", to, exc)
+        return False
+
+
+def _send_smtp(to: str, subject: str, text: str, html_body: str) -> bool:
     msg = EmailMessage()
     msg["Subject"] = subject
-    msg["From"] = formataddr((f"{APP_NAME} - {DEPENDENCIA}", SMTP_FROM))
+    msg["From"] = formataddr((SENDER_NAME, SMTP_FROM))
     msg["To"] = to
     msg.set_content(text)
     msg.add_alternative(html_body, subtype="html")

@@ -11,7 +11,7 @@ os.environ["SEED_ADMIN_EMAIL"] = "Admin@mintic.gov.co"
 os.environ["SEED_ADMIN_PASSWORD"] = "Prueba#Admin1"
 os.environ["SEED_EDITOR_EMAIL"] = "editor@mintic.gov.co"
 os.environ["SEED_EDITOR_PASSWORD"] = "Prueba#Editor1"
-for _k in ("SMTP_HOST", "SMTP_USER", "SMTP_FROM"):
+for _k in ("SMTP_HOST", "SMTP_USER", "SMTP_FROM", "BREVO_API_KEY"):
     os.environ.pop(_k, None)
 
 import openpyxl  # noqa: E402
@@ -611,3 +611,67 @@ def test_notice_without_smtp_does_not_fail():
     assert mailer.send_notice([("admin@mintic.gov.co", None)], content) == 0
     page = mailer._page(None, content[1], "Abrir el panel", mailer.PANEL_URL)
     assert "Área Ficticia" in page and "3 de 5" in page
+
+
+class _FakeResp:
+    status = 201
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def getcode(self):
+        return self.status
+
+
+def test_brevo_api_send(monkeypatch):
+    """Con BREVO_API_KEY el correo sale por la API HTTPS de Brevo (clave ficticia)."""
+    import json
+    import urllib.request
+    from app import mailer
+    monkeypatch.setattr(mailer, "BREVO_API_KEY", "clave-ficticia-de-prueba")
+    monkeypatch.setattr(mailer, "SMTP_FROM", "remitente@ejemplo.gov.co")
+    monkeypatch.setattr(mailer, "SMTP_HOST", "")
+    monkeypatch.setattr(mailer.smtplib, "SMTP", lambda *a, **k: pytest.fail("no debe usar SMTP"))
+    captured = {}
+
+    def fake_urlopen(req, timeout=None):
+        captured["req"], captured["timeout"] = req, timeout
+        return _FakeResp()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    assert mailer.smtp_configured() is True
+    ok = mailer.send_invite("persona@ejemplo.gov.co", "Persona Ficticia", "Consulta", "https://x/activar#t", False)
+    assert ok is True
+    req = captured["req"]
+    assert req.full_url == "https://api.brevo.com/v3/smtp/email" and req.get_method() == "POST"
+    headers = {k.lower(): v for k, v in req.header_items()}
+    assert headers["api-key"] == "clave-ficticia-de-prueba"
+    assert headers["content-type"] == "application/json"
+    body = json.loads(req.data.decode("utf-8"))
+    assert body["sender"] == {"name": mailer.SENDER_NAME, "email": "remitente@ejemplo.gov.co"}
+    assert body["to"] == [{"email": "persona@ejemplo.gov.co"}]
+    assert body["subject"].startswith("Invitación")
+    assert "https://x/activar#t" in body["htmlContent"] and "https://x/activar#t" in body["textContent"]
+    assert captured["timeout"]
+
+
+def test_brevo_api_error_returns_false(monkeypatch, caplog):
+    import io
+    import urllib.error
+    import urllib.request
+    from app import mailer
+    monkeypatch.setattr(mailer, "BREVO_API_KEY", "clave-ficticia-de-prueba")
+    monkeypatch.setattr(mailer, "SMTP_FROM", "remitente@ejemplo.gov.co")
+
+    def fake_urlopen(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {},
+                                     io.BytesIO(b'{"code":"unauthorized","message":"Key not found"}'))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    with caplog.at_level("ERROR", logger="parqueaderos.mail"):
+        assert mailer._send("persona@ejemplo.gov.co", "Asunto", "texto", "<p>html</p>") is False
+    assert "401" in caplog.text and "Key not found" in caplog.text
+    assert "clave-ficticia-de-prueba" not in caplog.text
