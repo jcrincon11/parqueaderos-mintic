@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .auth import seed_users
 from .config import CORS_ORIGIN_REGEX, CORS_ORIGINS, IS_SQLITE, log
-from .db import Base, SessionLocal, engine
+from .db import Base, SessionLocal, engine, run_migrations
 from .routers import admin, auth, portal, users
 from .services import seed_macro_areas
 
@@ -14,6 +14,7 @@ from .services import seed_macro_areas
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(engine)
+    run_migrations()
     with SessionLocal() as db:
         seed_macro_areas(db)
         seed_users(db, log)

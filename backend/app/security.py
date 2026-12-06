@@ -29,6 +29,25 @@ def password_problems(password: str) -> list[str]:
     return problems
 
 
+_TEMP_SPECIALS = "#@*$!"
+
+
+def generate_temp_password(name: str | None, email: str) -> str:
+    """Contraseña temporal fácil de dictar que cumple la política: «Kbolivar#4821».
+
+    Base: primera palabra del nombre (o el usuario del correo), sin tildes, capitalizada;
+    sufijo aleatorio criptográfico (carácter especial + 4 dígitos).
+    """
+    import unicodedata
+    raw = (name or "").split()[0] if (name or "").strip() else email.split("@")[0]
+    base = "".join(c for c in unicodedata.normalize("NFD", raw) if c.isascii() and c.isalpha())[:12]
+    base = base.capitalize() if len(base) >= 3 else "Usuario"
+    while True:
+        pwd = f"{base}{secrets.choice(_TEMP_SPECIALS)}{secrets.randbelow(10000):04d}"
+        if not password_problems(pwd):
+            return pwd
+
+
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=12)).decode()
 

@@ -11,16 +11,17 @@ from .. import services as svc
 from ..auth import require
 from ..config import FRONTEND_URL, INVITE_HOURS
 from ..db import get_db
-from ..mailer import send_invite, smtp_configured
+from ..mailer import send_invite, send_welcome, smtp_configured
 from ..models import User
-from ..schemas import InviteResult, UserCreate, UserOut, UserPatch
-from ..security import ROLE_LABELS, new_invite_token, normalize_email
+from ..schemas import InviteResult, ReissueIn, UserCreate, UserOut, UserPatch
+from ..security import ROLE_LABELS, generate_temp_password, hash_password, new_invite_token, normalize_email
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 admin_only = require("critical")
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 # Dominios permitidos para invitar (coma). Vacío = cualquier dominio.
+LOGIN_URL = f"{FRONTEND_URL}/admin"
 ALLOWED_DOMAINS = [d.strip().lower() for d in os.getenv("ALLOWED_EMAIL_DOMAINS", "mintic.gov.co").split(",") if d.strip()]
 
 
@@ -52,8 +53,27 @@ def _issue_invite(db: Session, u: User, actor: User) -> InviteResult:
     db.commit()
     link = f"{FRONTEND_URL}/activar/{token}"
     sent = send_invite(u.email, u.name, ROLE_LABELS.get(u.role, u.role), link, reset, int(INVITE_HOURS))
-    return InviteResult(user=user_out(u), activation_link=link, email_sent=sent,
+    return InviteResult(user=user_out(u), activation_link=link, login_url=LOGIN_URL, email_sent=sent,
                         smtp_configured=smtp_configured(), expires_at=u.invite_expires_at)
+
+
+def _issue_temp_password(db: Session, u: User, actor: User) -> InviteResult:
+    """Asigna una contraseña temporal: la persona puede ingresar de inmediato y se le recomienda cambiarla.
+
+    La contraseña solo viaja en esta respuesta y en el correo; en la base de datos queda su hash bcrypt.
+    """
+    regenerated = u.password_hash is not None
+    temp = generate_temp_password(u.name, u.email)
+    u.password_hash = hash_password(temp)
+    u.must_change_password = True
+    u.invite_token_hash = None          # anula enlaces pendientes
+    u.invite_expires_at = None
+    u.token_version += 1                # cierra sesiones abiertas con la clave anterior
+    svc.audit(db, actor.email, "temp_password" if regenerated else "create_user", field=u.email, new=u.role)
+    db.commit()
+    sent = send_welcome(u.email, u.name, ROLE_LABELS.get(u.role, u.role), temp, LOGIN_URL, regenerated)
+    return InviteResult(user=user_out(u), temp_password=temp, login_url=LOGIN_URL, email_sent=sent,
+                        smtp_configured=smtp_configured())
 
 
 @router.get("", response_model=list[UserOut])
@@ -73,7 +93,7 @@ def create_user(body: UserCreate, db: Session = Depends(get_db), actor: User = D
     u = User(email=email, name=(body.name or "").strip() or None, role=body.role)
     db.add(u)
     db.flush()
-    return _issue_invite(db, u, actor)
+    return _issue_temp_password(db, u, actor)
 
 
 @router.patch("/{user_id}", response_model=UserOut)
@@ -99,11 +119,16 @@ def patch_user(user_id: int, body: UserPatch, db: Session = Depends(get_db), act
 
 
 @router.post("/{user_id}/invite", response_model=InviteResult)
-def reissue_invite(user_id: int, db: Session = Depends(get_db), actor: User = Depends(admin_only)):
-    """Reenvía la invitación o genera un enlace para restablecer la contraseña."""
+def reissue_invite(user_id: int, body: ReissueIn | None = None, db: Session = Depends(get_db),
+                   actor: User = Depends(admin_only)):
+    """Restablece el acceso: enlace de un solo uso (mode=link) o nueva contraseña temporal (mode=temp)."""
     u = _get(db, user_id)
     if not u.is_active:
-        raise HTTPException(400, "Active el usuario antes de enviarle un enlace")
+        raise HTTPException(400, "Active el usuario antes de restablecer su acceso")
+    if body and body.mode == "temp":
+        if u.id == actor.id:
+            raise HTTPException(400, "Para su propia cuenta use «Cambiar contraseña» en Mi cuenta")
+        return _issue_temp_password(db, u, actor)
     return _issue_invite(db, u, actor)
 
 

@@ -99,6 +99,8 @@ class User(Base):
     invite_token_hash: Mapped[str | None] = mapped_column(String(64), index=True)
     invite_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     token_version: Mapped[int] = mapped_column(Integer, default=0)   # invalida sesiones al cambiar clave/rol
+    # True mientras use la contraseña temporal generada por el administrador
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

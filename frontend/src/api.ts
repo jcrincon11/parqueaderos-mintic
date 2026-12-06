@@ -36,14 +36,17 @@ export interface PortalInfo { area: string; area_slug: string; period: Period | 
 
 export type Role = 'admin' | 'editor' | 'consulta'
 export type Permission = 'read' | 'write' | 'audit' | 'links' | 'critical'
-export interface Me { id: number; email: string; name: string | null; role: Role; permissions: Permission[] }
+export interface Me {
+  id: number; email: string; name: string | null; role: Role; permissions: Permission[]; must_change_password: boolean
+}
 export interface LoginResult { access_token: string; token_type: string; expires_at: string; user: Me }
 export interface User {
-  id: number; email: string; name: string | null; role: Role; is_active: boolean
+  id: number; email: string; name: string | null; role: Role; is_active: boolean; must_change_password: boolean
   activated: boolean; invite_pending: boolean; created_at: string; last_login_at: string | null
 }
 export interface InviteResult {
-  user: User; activation_link: string; email_sent: boolean; smtp_configured: boolean; expires_at: string
+  user: User; activation_link: string | null; temp_password: string | null; login_url: string
+  email_sent: boolean; smtp_configured: boolean; expires_at: string | null
 }
 export interface InviteInfo { email: string; name: string | null; role: Role; reset: boolean }
 
@@ -101,6 +104,8 @@ export const authApi = {
   login: (email: string, password: string) =>
     request<LoginResult>('/api/auth/login', { method: 'POST', body: json({ email, password }) }),
   me: () => request<Me>('/api/auth/me', {}, true),
+  updateMe: (body: { name: string | null }) =>
+    request<Me>('/api/auth/me', { method: 'PATCH', body: json(body) }, true),
   forgot: (email: string) =>
     request<{ message: string }>('/api/auth/forgot-password', { method: 'POST', body: json({ email }) }),
   invite: (token: string) => request<InviteInfo>(`/api/auth/invite/${encodeURIComponent(token)}`),
@@ -116,7 +121,9 @@ export const usersApi = {
     request<InviteResult>('/api/users', { method: 'POST', body: json(body) }, true),
   patch: (id: number, body: { name?: string | null; role?: Role; is_active?: boolean }) =>
     request<User>(`/api/users/${id}`, { method: 'PATCH', body: json(body) }, true),
-  invite: (id: number) => request<InviteResult>(`/api/users/${id}/invite`, { method: 'POST' }, true),
+  /** link: enlace de un solo uso · temp: nueva contraseña temporal */
+  invite: (id: number, mode: 'link' | 'temp' = 'link') =>
+    request<InviteResult>(`/api/users/${id}/invite`, { method: 'POST', body: json({ mode }) }, true),
   remove: (id: number) => request<void>(`/api/users/${id}`, { method: 'DELETE' }, true),
 }
 

@@ -302,26 +302,29 @@ def test_editor_permissions(client, period):
     assert any(a["actor"] == "editor@mintic.gov.co" for a in client.get("/api/audit", headers=E).json())
 
 
-def test_invite_activation_and_consulta_read_only(client, period):
+def test_create_user_with_temp_password_and_consulta_read_only(client, period):
     r = client.post("/api/users", json={"email": "seguridad@gmail.com", "role": "consulta"}, headers=H)
     assert r.status_code == 422  # solo correos institucionales
     r = client.post("/api/users", json={"email": "Seguridad@MinTIC.gov.co", "name": "Coord. Seguridad",
                                         "role": "consulta"}, headers=H)
     assert r.status_code == 201, r.text
     inv = r.json()
-    assert inv["email_sent"] is False and inv["smtp_configured"] is False
-    assert inv["user"]["email"] == "seguridad@mintic.gov.co" and not inv["user"]["activated"]
-    token = inv["activation_link"].rsplit("/", 1)[1]
+    assert inv["email_sent"] is False and inv["smtp_configured"] is False and inv["activation_link"] is None
+    assert inv["login_url"].endswith("/admin")
+    temp = inv["temp_password"]
+    from app.security import password_problems
+    assert temp.startswith("Coord") and password_problems(temp) == []
+    u = inv["user"]
+    assert u["email"] == "seguridad@mintic.gov.co" and u["activated"] and u["must_change_password"]
+    assert "temp_password" not in u
     assert client.post("/api/users", json={"email": "seguridad@mintic.gov.co", "role": "editor"},
                        headers=H).status_code == 409
+    # la contraseña temporal no queda en la auditoría
+    assert all(temp not in str(a) for a in client.get("/api/audit", headers=H).json())
 
-    info = client.get(f"/api/auth/invite/{token}").json()
-    assert info["email"] == "seguridad@mintic.gov.co" and info["reset"] is False
-    assert client.post("/api/auth/activate", json={"token": token, "password": "debil"}).status_code == 422
-    assert client.post("/api/auth/activate", json={"token": token, "password": "Segura#2026"}).status_code == 200
-    assert client.get(f"/api/auth/invite/{token}").status_code == 404   # un solo uso
-
-    C = login(client, "seguridad@mintic.gov.co", "Segura#2026")
+    # ingresa de inmediato con la contraseña temporal; se le recomienda cambiarla
+    C = login(client, "seguridad@mintic.gov.co", temp)
+    assert client.get("/api/auth/me", headers=C).json()["must_change_password"] is True
     slots_c = client.get(f"/api/periods/{period['id']}/slots", headers=C).json()
     assert len(slots_c) == 190
     assert client.get(f"/api/periods/{period['id']}/export", headers=C).status_code == 200
@@ -331,22 +334,90 @@ def test_invite_activation_and_consulta_read_only(client, period):
     assert client.get("/api/audit", headers=C).status_code == 403
     assert all(a["access_code"] == "" for a in client.get("/api/macro-areas", headers=C).json())
 
+    # al cambiarla, el aviso desaparece; no se puede repetir la misma
+    assert client.post("/api/auth/change-password", json={"current_password": temp, "new_password": temp},
+                       headers=C).status_code == 400
+    r = client.post("/api/auth/change-password", json={"current_password": temp, "new_password": "Segura#2026"},
+                    headers=C)
+    assert r.status_code == 200 and r.json()["user"]["must_change_password"] is False
+    C = {"Authorization": f"Bearer {r.json()['access_token']}"}
+
     # cambio de rol invalida la sesión anterior
-    uid = inv["user"]["id"]
+    uid = u["id"]
     assert client.patch(f"/api/users/{uid}", json={"role": "editor"}, headers=H).json()["role"] == "editor"
     assert client.get("/api/auth/me", headers=C).status_code == 401
 
-    # restablecer contraseña con un nuevo enlace
+    # restablecer con enlace (modo por defecto)
     token = client.post(f"/api/users/{uid}/invite", headers=H).json()["activation_link"].rsplit("/", 1)[1]
     assert client.get(f"/api/auth/invite/{token}").json()["reset"] is True
     assert client.post("/api/auth/activate", json={"token": token, "password": "Nueva#2027"}).status_code == 200
-    login(client, "seguridad@mintic.gov.co", "Nueva#2027")
+    C = login(client, "seguridad@mintic.gov.co", "Nueva#2027")
+
+    # restablecer con nueva contraseña temporal: cierra sesiones y vuelve a pedir el cambio
+    r = client.post(f"/api/users/{uid}/invite", json={"mode": "temp"}, headers=H).json()
+    assert r["temp_password"] and r["activation_link"] is None and r["user"]["must_change_password"]
+    assert client.get("/api/auth/me", headers=C).status_code == 401
+    assert client.post("/api/auth/login",
+                       json={"email": "seguridad@mintic.gov.co", "password": "Nueva#2027"}).status_code == 401
+    login(client, "seguridad@mintic.gov.co", r["temp_password"])
+    me = client.get("/api/auth/me", headers=H).json()
+    assert client.post(f"/api/users/{me['id']}/invite", json={"mode": "temp"}, headers=H).status_code == 400
 
     # desactivar y eliminar
     client.patch(f"/api/users/{uid}", json={"is_active": False}, headers=H)
     assert client.post("/api/auth/login",
-                       json={"email": "seguridad@mintic.gov.co", "password": "Nueva#2027"}).status_code == 401
+                       json={"email": "seguridad@mintic.gov.co", "password": r["temp_password"]}).status_code == 401
     assert client.delete(f"/api/users/{uid}", headers=H).status_code == 204
+
+
+def test_welcome_email_with_temp_password(client, monkeypatch):
+    from app.routers import users as users_router
+    sent = []
+    monkeypatch.setattr(users_router, "smtp_configured", lambda: True)
+    monkeypatch.setattr(users_router, "send_welcome", lambda *a: sent.append(a) or True)
+    r = client.post("/api/users", json={"email": "bienvenida@mintic.gov.co", "name": "Ana Pérez",
+                                        "role": "editor"}, headers=H).json()
+    assert r["email_sent"] is True
+    to, name, role_label, temp, login_url, regenerated = sent[0]
+    assert (to, name, temp, regenerated) == ("bienvenida@mintic.gov.co", "Ana Pérez", r["temp_password"], False)
+    assert temp.startswith("Ana") and login_url.endswith("/admin")
+    client.delete(f"/api/users/{r['user']['id']}", headers=H)
+
+
+def test_welcome_email_template():
+    from app.mailer import _welcome_html, _welcome_text
+    html = _welcome_html("Ana <b>", "Editor", "ana@mintic.gov.co", "Ana#1234", "https://x.test/admin", False)
+    assert "Ana#1234" in html and "ana@mintic.gov.co" in html and "Ana &lt;b&gt;" in html
+    assert "MinTIC" not in html
+    assert "Contraseña temporal: Ana#1234" in _welcome_text("Ana", "Editor", "a@x", "Ana#1234", "u", True)
+
+
+@pytest.mark.parametrize("name,email,prefix", [
+    ("Persona Ficticia", "pficticia@mintic.gov.co", "Persona"),
+    (None, "pficticia@mintic.gov.co", "Pficticia"),
+    ("  ", "j.perez@mintic.gov.co", "Jperez"),
+    ("Ñandú Gómez", "x@mintic.gov.co", "Nandu"),
+    (None, "ab@mintic.gov.co", "Usuario"),
+])
+def test_generate_temp_password(name, email, prefix):
+    from app.security import generate_temp_password, password_problems
+    pwds = {generate_temp_password(name, email) for _ in range(20)}
+    assert all(p.startswith(prefix) and password_problems(p) == [] for p in pwds)
+    assert len(pwds) > 1   # sufijo aleatorio
+
+
+def test_edit_names_including_own(client):
+    me = client.get("/api/auth/me", headers=H).json()
+    # el administrador puede ponerse nombre desde la gestión de usuarios...
+    r = client.patch(f"/api/users/{me['id']}", json={"name": "  Nombre Ficticio Admin "}, headers=H)
+    assert r.status_code == 200 and r.json()["name"] == "Nombre Ficticio Admin"
+    # ...y cualquier usuario desde Mi cuenta (solo el nombre)
+    E = login(client, "editor@mintic.gov.co", "Prueba#Editor1")
+    r = client.patch("/api/auth/me", json={"name": "Editora Ficticia"}, headers=E)
+    assert r.status_code == 200 and r.json()["name"] == "Editora Ficticia" and r.json()["role"] == "editor"
+    assert client.patch("/api/auth/me", json={"role": "admin"}, headers=E).status_code == 422
+    assert client.patch("/api/auth/me", json={"name": ""}, headers=E).json()["name"] is None
+    assert client.get("/api/auth/me", headers=E).json()["must_change_password"] is False
 
 
 def test_admin_cannot_lock_himself_out(client):

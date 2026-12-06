@@ -7,6 +7,8 @@ interface AuthCtx {
   can: (p: Permission) => boolean
   signIn: (r: LoginResult) => void
   signOut: () => void
+  /** Actualiza el perfil en memoria (p. ej. tras editar el nombre). */
+  setUser: (u: Me) => void
 }
 const Ctx = createContext<AuthCtx>(null!)
 export const useAuth = () => useContext(Ctx)
@@ -30,5 +32,5 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(() => { session.clear(); setUser(null) }, [])
   const can = useCallback((p: Permission) => Boolean(user?.permissions.includes(p)), [user])
 
-  return <Ctx.Provider value={{ user, ready, can, signIn, signOut }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ user, ready, can, signIn, signOut, setUser }}>{children}</Ctx.Provider>
 }

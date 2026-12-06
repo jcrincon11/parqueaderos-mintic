@@ -1,7 +1,7 @@
-import { CalendarDays, CircleUserRound, History, LayoutDashboard, Link2, ListChecks, LogOut, Users } from 'lucide-react'
+import { CalendarDays, CircleUserRound, History, KeyRound, LayoutDashboard, Link2, ListChecks, LogOut, Users, X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
-import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom'
-import { adminApi, ROLE_LABELS, type MacroArea, type Period, type Permission } from '../../api'
+import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { adminApi, ROLE_LABELS, type Me, type MacroArea, type Period, type Permission } from '../../api'
 import { useAuth } from '../../auth'
 import { BrandHeader, InstitutionalShell } from '../../components/brand'
 import { Spinner, cx } from '../../components/ui'
@@ -31,6 +31,27 @@ const NAV: { to: string; end?: boolean; label: string; icon: typeof LayoutDashbo
 export function RequirePerm({ perm, children }: { perm: Permission; children: React.ReactNode }) {
   const { can } = useAuth()
   return can(perm) ? <>{children}</> : <Navigate to="/admin" replace />
+}
+
+/** Recomienda cambiar la contraseña temporal; se puede ocultar durante la sesión del navegador. */
+function TempPasswordNotice({ user, onAccount }: { user: Me; onAccount: boolean }) {
+  const key = `parq_temp_notice_hidden_${user.id}`
+  const [hidden, setHidden] = useState(() => sessionStorage.getItem(key) === '1')
+  if (!user.must_change_password || hidden) return null
+  return (
+    <div role="status" className="mb-5 flex flex-wrap items-center gap-3 rounded-lg border-l-4 border-tic bg-tic-50 px-4 py-3 text-sm ring-1 ring-tic/40">
+      <KeyRound className="size-5 shrink-0 text-tic-700" />
+      <p className="min-w-0 flex-1 text-slate-800">
+        <b className="text-gov">Estás usando una contraseña temporal generada automáticamente.</b>{' '}
+        Te recomendamos cambiarla por una clave personal en Mi cuenta.
+      </p>
+      {!onAccount && <Link to="/admin/cuenta" className="rounded-lg bg-gov px-3 py-1.5 text-xs font-bold text-white hover:bg-gov-700">Ir a Mi cuenta</Link>}
+      <button type="button" onClick={() => { sessionStorage.setItem(key, '1'); setHidden(true) }}
+        className="rounded p-1 text-gris hover:bg-white hover:text-gov" title="Recordármelo más tarde">
+        <X className="size-4" /><span className="sr-only">Ocultar aviso</span>
+      </button>
+    </div>
+  )
 }
 
 export default function AdminLayout() {
@@ -74,7 +95,7 @@ export default function AdminLayout() {
           {current?.is_active && <span className="rounded-md px-2 py-1 text-xs font-bold ring-1 ring-white/40">Visible en enlaces</span>}
           <NavLink to="/admin/cuenta" className="hidden text-right leading-tight hover:underline md:block" title="Mi cuenta">
             <div className="text-xs font-bold">{user.name ?? user.email}</div>
-            <div className="text-[11px] text-white/75">{ROLE_LABELS[user.role]}</div>
+            <div className="text-[11px] text-white/75">{user.name ? `${user.email} · ` : ''}{ROLE_LABELS[user.role]}</div>
           </NavLink>
           <button onClick={signOut} title="Cerrar sesión"
             className="rounded-lg p-1.5 text-white/80 hover:bg-white/10 hover:text-white"><LogOut className="size-5" /><span className="sr-only">Cerrar sesión</span></button>
@@ -93,6 +114,7 @@ export default function AdminLayout() {
             </nav>
           </aside>
           <main className="min-w-0 flex-1 px-4 py-6 lg:px-8">
+            <TempPasswordNotice user={user} onAccount={location.pathname === '/admin/cuenta'} />
             {user.role === 'consulta' && location.pathname !== '/admin/cuenta' && (
               <p className="mb-4 rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-gris ring-1 ring-slate-200">
                 Acceso de consulta: solo lectura.

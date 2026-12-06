@@ -12,7 +12,7 @@ from ..auth import RateLimiter, check_locked, clear_fails, client_ip, current_us
 from ..config import FRONTEND_URL
 from ..db import get_db
 from ..models import User
-from ..schemas import ActivateIn, ChangePasswordIn, ForgotIn, InviteInfo, LoginIn, LoginOut, MeOut
+from ..schemas import ActivateIn, ChangePasswordIn, ForgotIn, InviteInfo, LoginIn, LoginOut, MeOut, MeUpdate
 from ..security import (
     ROLE_LABELS, burn_time, create_session_token, hash_invite_token, hash_password, new_invite_token,
     normalize_email, password_problems, verify_password,
@@ -30,7 +30,8 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 def me_out(u: User) -> MeOut:
-    return MeOut(id=u.id, email=u.email, name=u.name, role=u.role, permissions=role_permissions(u.role))
+    return MeOut(id=u.id, email=u.email, name=u.name, role=u.role, permissions=role_permissions(u.role),
+                 must_change_password=bool(u.must_change_password))
 
 
 def _check_policy(password: str):
@@ -61,6 +62,18 @@ def me(user: User = Depends(current_user)):
     return me_out(user)
 
 
+@router.patch("/me", response_model=MeOut)
+def update_me(body: MeUpdate, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Cada usuario puede actualizar su propio nombre (el rol y el estado solo los cambia un administrador)."""
+    if "name" in body.model_fields_set:
+        name = (body.name or "").strip() or None
+        if name != user.name:
+            svc.audit(db, user.email, "update_user", field=f"{user.email}:name", old=user.name, new=name)
+            user.name = name
+            db.commit()
+    return me_out(user)
+
+
 def _user_by_invite(token: str, db: Session) -> User:
     user = db.scalar(select(User).where(User.invite_token_hash == hash_invite_token(token)))
     exp = user.invite_expires_at if user else None
@@ -83,6 +96,7 @@ def activate(body: ActivateIn, db: Session = Depends(get_db)):
     _check_policy(body.password)
     was_reset = user.password_hash is not None
     user.password_hash = hash_password(body.password)
+    user.must_change_password = False
     user.invite_token_hash = None
     user.invite_expires_at = None
     user.token_version += 1
@@ -99,7 +113,10 @@ def change_password(body: ChangePasswordIn, user: User = Depends(current_user), 
     if not verify_password(body.current_password, user.password_hash):
         raise HTTPException(400, "La contraseña actual no es correcta")
     _check_policy(body.new_password)
+    if verify_password(body.new_password, user.password_hash):
+        raise HTTPException(400, "La nueva contraseña debe ser diferente de la actual")
     user.password_hash = hash_password(body.new_password)
+    user.must_change_password = False
     user.token_version += 1  # cierra las demás sesiones
     svc.audit(db, user.email, "change_password", field=user.email)
     db.commit()

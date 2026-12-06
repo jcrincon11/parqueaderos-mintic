@@ -145,6 +145,7 @@ class UserOut(ORM):
     name: str | None
     role: str
     is_active: bool
+    must_change_password: bool = False
     activated: bool = False
     invite_pending: bool = False
     created_at: datetime
@@ -157,6 +158,12 @@ class MeOut(BaseModel):
     name: str | None
     role: str
     permissions: list[str]
+    must_change_password: bool = False
+
+
+class MeUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, max_length=160)
 
 
 class LoginIn(BaseModel):
@@ -205,9 +212,16 @@ class UserPatch(BaseModel):
     is_active: bool | None = None
 
 
+class ReissueIn(BaseModel):
+    # link: enlace de activación / restablecimiento · temp: nueva contraseña temporal
+    mode: str = Field(default="link", pattern="^(link|temp)$")
+
+
 class InviteResult(BaseModel):
     user: UserOut
-    activation_link: str
+    activation_link: str | None = None   # enlace de un solo uso (modo «link»)
+    temp_password: str | None = None     # contraseña temporal (solo se muestra en esta respuesta)
+    login_url: str
     email_sent: bool
     smtp_configured: bool
-    expires_at: datetime
+    expires_at: datetime | None = None

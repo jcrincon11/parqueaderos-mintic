@@ -30,3 +30,24 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+# Columnas añadidas después de la primera versión: create_all no altera tablas existentes,
+# así que se agregan aquí de forma idempotente al arrancar.
+_ADDED_COLUMNS = (
+    ("users", "must_change_password", "BOOLEAN NOT NULL DEFAULT FALSE"),
+)
+
+
+def run_migrations():
+    from sqlalchemy import inspect, text
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table, column, ddl in _ADDED_COLUMNS:
+            if not insp.has_table(table):
+                continue
+            if _is_sqlite:
+                if column not in {c["name"] for c in insp.get_columns(table)}:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+            else:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {ddl}"))
