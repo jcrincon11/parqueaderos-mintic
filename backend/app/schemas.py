@@ -131,11 +131,28 @@ class OccupancyOut(BaseModel):
     unassigned: int
 
 
+class SubmissionOut(BaseModel):
+    macro_area_id: int
+    area: str
+    first_submitted_at: datetime
+    submitted_at: datetime
+    filled: int
+    empty: int
+    times: int
+
+
+class SubmitResult(BaseModel):
+    submission: SubmissionOut
+    resend: bool
+    all_submitted: bool
+
+
 class PortalInfo(BaseModel):
     area: str
     area_slug: str
     period: PeriodOut | None
     read_only: bool
+    submission: SubmissionOut | None = None
 
 
 # --- Autenticación y usuarios -------------------------------------------------

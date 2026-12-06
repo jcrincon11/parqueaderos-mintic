@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from .. import mailer
 from .. import services as svc
 from ..auth import RateLimiter, check_locked, clear_fails, client_ip, current_user, register_fail, role_permissions
-from ..config import FRONTEND_URL
+from ..config import FRONTEND_URL, LINK_VALID_DAYS
 from ..db import get_db
 from ..models import User
 from ..schemas import ActivateIn, ChangePasswordIn, ForgotIn, InviteInfo, LoginIn, LoginOut, MeOut, MeUpdate
@@ -19,7 +19,6 @@ from ..security import (
 )
 
 log = logging.getLogger("parqueaderos.auth")
-RESET_HOURS = 1
 FORGOT_MESSAGE = ("Si el correo está registrado en el sistema, recibirás en unos minutos un enlace para restablecer "
                   "tu contraseña. Revisa también tu carpeta de correo no deseado.")
 # Máximo 3 solicitudes cada 15 minutos, por IP y por correo
@@ -80,7 +79,7 @@ def _user_by_invite(token: str, db: Session) -> User:
     if exp is not None and exp.tzinfo is None:  # SQLite devuelve fechas sin zona
         exp = exp.replace(tzinfo=timezone.utc)
     if not user or not user.is_active or not exp or exp < datetime.now(timezone.utc):
-        raise HTTPException(404, "El enlace de activación no es válido o ya venció. Solicite uno nuevo al administrador.")
+        raise HTTPException(404, "Este enlace ya fue utilizado o fue reemplazado por uno más reciente. Solicite uno nuevo.")
     return user
 
 
@@ -117,6 +116,8 @@ def change_password(body: ChangePasswordIn, user: User = Depends(current_user), 
         raise HTTPException(400, "La nueva contraseña debe ser diferente de la actual")
     user.password_hash = hash_password(body.new_password)
     user.must_change_password = False
+    user.invite_token_hash = None       # anula enlaces de restablecimiento pendientes
+    user.invite_expires_at = None
     user.token_version += 1  # cierra las demás sesiones
     svc.audit(db, user.email, "change_password", field=user.email)
     db.commit()
@@ -144,9 +145,9 @@ def forgot_password(body: ForgotIn, request: Request, background: BackgroundTask
         else:
             token, token_hash = new_invite_token()
             user.invite_token_hash = token_hash
-            user.invite_expires_at = datetime.now(timezone.utc) + timedelta(hours=RESET_HOURS)
+            user.invite_expires_at = datetime.now(timezone.utc) + timedelta(days=LINK_VALID_DAYS)
             svc.audit(db, user.email, "forgot_password", field=user.email)
             db.commit()
             background.add_task(mailer.send_invite, user.email, user.name, ROLE_LABELS.get(user.role, user.role),
-                                f"{FRONTEND_URL}/activar/{token}", True, RESET_HOURS)
+                                f"{FRONTEND_URL}/activar/{token}", True)
     return {"message": FORGOT_MESSAGE}

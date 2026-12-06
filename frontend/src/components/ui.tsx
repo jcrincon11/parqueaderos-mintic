@@ -1,5 +1,5 @@
-import { LoaderCircle, ServerCog } from 'lucide-react'
-import { createContext, useCallback, useContext, useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { LoaderCircle, ServerCog, X } from 'lucide-react'
+import { createContext, useCallback, useContext, useEffect, useId, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(' ')
@@ -95,6 +95,44 @@ export function Empty({ children }: { children: ReactNode }) {
 }
 
 export const inputCls = 'w-full rounded-lg border-0 bg-white px-2.5 py-1.5 text-sm ring-1 ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-tic disabled:bg-slate-50 disabled:text-gris'
+
+// --- Ventana modal --------------------------------------------------------------
+/** Diálogo accesible: Esc o clic en el fondo cierran; bloquea el scroll de la página. */
+export function Modal({ open, onClose, title, subtitle, children, footer, size = 'lg' }: {
+  open: boolean; onClose: () => void; title: ReactNode; subtitle?: ReactNode; children: ReactNode
+  footer?: ReactNode; size?: 'md' | 'lg' | 'xl'
+}) {
+  const titleId = useId()
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    window.addEventListener('keydown', onKey)
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev }
+  }, [open, onClose])
+  if (!open) return null
+  return (
+    <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-gov/50 p-3 backdrop-blur-[2px] sm:p-6"
+      onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+      <div role="dialog" aria-modal="true" aria-labelledby={titleId}
+        className={cx('my-auto flex max-h-[calc(100vh-1.5rem)] w-full flex-col overflow-hidden rounded-xl bg-slate-50 shadow-2xl ring-1 ring-slate-200 sm:max-h-[calc(100vh-3rem)]',
+          size === 'md' ? 'max-w-lg' : size === 'lg' ? 'max-w-3xl' : 'max-w-5xl')}>
+        <div className="flex items-start gap-3 border-b-4 border-tic bg-white px-5 py-4">
+          <div className="min-w-0 flex-1">
+            <h2 id={titleId} className="text-lg font-extrabold text-gov">{title}</h2>
+            {subtitle && <div className="mt-0.5 text-sm text-gris">{subtitle}</div>}
+          </div>
+          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-gris hover:bg-slate-100 hover:text-gov" title="Cerrar (Esc)">
+            <X className="size-5" /><span className="sr-only">Cerrar</span>
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
+        {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-white px-5 py-3">{footer}</div>}
+      </div>
+    </div>
+  )
+}
 
 // --- Toasts -----------------------------------------------------------------
 type Toast = { id: number; tone: 'ok' | 'error' | 'warn'; text: string }

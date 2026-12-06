@@ -1,15 +1,42 @@
 """Portal sin login: el código del enlace identifica la Macro-Área."""
-from fastapi import APIRouter, Depends, HTTPException, Request
+from datetime import timedelta, timezone
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import mailer
 from .. import services as svc
+from ..auth import RateLimiter
 from ..db import get_db
-from ..models import MacroArea, ParkingSlot, Period
+from ..models import AreaSubmission, MacroArea, ParkingSlot, Period, User
 from ..normalize import extract_plates, normalize_plate_input
-from ..schemas import Conflict, PortalInfo, PortalSlotOut, PeriodOut, SlotOut, SlotPatch, SlotUpdateResult
+from ..schemas import (
+    Conflict, PeriodOut, PortalInfo, PortalSlotOut, SlotOut, SlotPatch, SlotUpdateResult, SubmissionOut, SubmitResult,
+)
 
 router = APIRouter(prefix="/api/portal", tags=["portal"])
+BOGOTA = timezone(timedelta(hours=-5), "COT")   # Colombia no tiene horario de verano
+# Evita que un enlace dispare decenas de correos: máx. 5 envíos cada 10 min por área
+submit_limiter = RateLimiter(5, 10 * 60)
+
+
+def submission_out(sub: AreaSubmission) -> SubmissionOut:
+    return SubmissionOut(macro_area_id=sub.macro_area_id, area=sub.macro_area.name,
+                         first_submitted_at=sub.first_submitted_at, submitted_at=sub.submitted_at,
+                         filled=sub.filled, empty=sub.empty, times=sub.times)
+
+
+def _fmt_when(dt) -> str:
+    if dt.tzinfo is None:   # SQLite devuelve fechas sin zona
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(BOGOTA).strftime("%d/%m/%Y %I:%M %p").replace("AM", "a. m.").replace("PM", "p. m.")
+
+
+def _recipients(db: Session, roles: tuple[str, ...]) -> list[tuple[str, str | None]]:
+    users = db.scalars(select(User).where(User.role.in_(roles), User.is_active.is_(True),
+                                          User.password_hash.is_not(None)).order_by(User.email))
+    return [(u.email, u.name) for u in users]
 
 
 def _area(code: str, db: Session) -> MacroArea:
@@ -27,8 +54,40 @@ def _active(db: Session) -> Period | None:
 def info(code: str, db: Session = Depends(get_db)):
     a = _area(code, db)
     p = _active(db)
+    sub = db.scalar(select(AreaSubmission).where(AreaSubmission.period_id == p.id,
+                                                 AreaSubmission.macro_area_id == a.id)) if p else None
     return PortalInfo(area=a.name, area_slug=a.slug, period=PeriodOut.model_validate(p) if p else None,
-                      read_only=not (p and p.is_open))
+                      read_only=not (p and p.is_open), submission=submission_out(sub) if sub else None)
+
+
+@router.post("/{code}/submit", response_model=SubmitResult)
+def submit(code: str, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)):
+    """«Subir lo diligenciado»: registra el envío del área (aunque haya plazas vacías) y avisa por correo."""
+    a = _area(code, db)
+    p = _active(db)
+    if not p:
+        raise HTTPException(404, "No hay un periodo activo para reportar")
+    if not p.is_open:
+        raise HTTPException(423, f"El periodo {p.name} está cerrado: ya no se reciben envíos")
+    if not db.scalar(select(ParkingSlot.id).where(ParkingSlot.period_id == p.id, ParkingSlot.macro_area_id == a.id)):
+        raise HTTPException(400, "Su área no tiene plazas asignadas en este periodo")
+    if not submit_limiter.hit(a.slug):
+        raise HTTPException(429, "Ya registró varios envíos seguidos. Espere unos minutos e intente de nuevo.")
+
+    sub, resend, completed = svc.submit_area(db, a, p, request.client.host if request.client else None)
+    db.commit()
+
+    # 1) aviso a los administradores por cada envío
+    background.add_task(mailer.send_notice, _recipients(db, ("admin",)),
+                        mailer.area_submitted_content(a.name, p.name, _fmt_when(sub.submitted_at),
+                                                      sub.filled, sub.empty, resend))
+    # 2) cierre: la última área completó el 100 % → administradores y coordinadores
+    if completed:
+        rows = sorted(svc.submissions(db, p.id), key=lambda s: s.macro_area.name)
+        background.add_task(mailer.send_notice, _recipients(db, ("admin", "editor")),
+                            mailer.all_submitted_content(p.name, [(s.macro_area.name, _fmt_when(s.submitted_at),
+                                                                   s.filled, s.empty) for s in rows]))
+    return SubmitResult(submission=submission_out(sub), resend=resend, all_submitted=svc.all_areas_submitted(db, p.id))
 
 
 @router.get("/{code}/slots", response_model=list[PortalSlotOut])

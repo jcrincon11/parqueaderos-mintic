@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import secrets
 from collections import defaultdict
 from pathlib import Path
@@ -7,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from .excel_import import read_template
 from .layout import AREA_EDITABLE, BICI_NOTE_TEMPLATE, DAY_FIELDS, Category
-from .models import AuditLog, MacroArea, ParkingSlot, Period
+from .models import AreaSubmission, AuditLog, MacroArea, ParkingSlot, Period
 from .normalize import MACRO_AREAS, clean_text, extract_plates, normalize_plate_input
 
 MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto",
@@ -216,3 +217,46 @@ def occupancy(db: Session, period_id: int) -> list[dict]:
 
 def bici_note_for(fecha: str) -> str:
     return BICI_NOTE_TEMPLATE.format(fecha=fecha.strip())
+
+
+# --- Envíos de las macro-áreas ------------------------------------------------
+def required_area_ids(db: Session, period_id: int) -> set[int]:
+    """Macro-áreas que deben enviar: las que tienen al menos un cupo en el periodo."""
+    return set(db.scalars(select(ParkingSlot.macro_area_id).where(
+        ParkingSlot.period_id == period_id, ParkingSlot.macro_area_id.is_not(None)).distinct()))
+
+
+def submissions(db: Session, period_id: int) -> list[AreaSubmission]:
+    return list(db.scalars(select(AreaSubmission).where(AreaSubmission.period_id == period_id)))
+
+
+def all_areas_submitted(db: Session, period_id: int) -> bool:
+    required = required_area_ids(db, period_id)
+    return bool(required) and required <= {s.macro_area_id for s in submissions(db, period_id)}
+
+
+def submit_area(db: Session, area: MacroArea, period: Period, ip: str | None = None
+                ) -> tuple[AreaSubmission, bool, bool]:
+    """Registra el envío del área (se permite diligenciamiento parcial).
+
+    Devuelve (envío, es_reenvío, completó_el_periodo): el último indica que con este envío
+    todas las macro-áreas quedaron reportadas por primera vez.
+    """
+    was_complete = all_areas_submitted(db, period.id)
+    rows = db.scalars(select(ParkingSlot).where(ParkingSlot.period_id == period.id,
+                                                ParkingSlot.macro_area_id == area.id)).all()
+    filled = sum(is_occupied(s) for s in rows)
+    sub = db.scalar(select(AreaSubmission).where(AreaSubmission.period_id == period.id,
+                                                 AreaSubmission.macro_area_id == area.id))
+    resend = sub is not None
+    now = datetime.now(timezone.utc)
+    if sub is None:
+        sub = AreaSubmission(period_id=period.id, macro_area_id=area.id, first_submitted_at=now, times=0)
+        db.add(sub)
+    sub.submitted_at = now
+    sub.filled, sub.empty = filled, len(rows) - filled
+    sub.times += 1
+    audit(db, f"area:{area.slug}", "area_submit", period.id, field=area.name,
+          new=f"{filled} de {len(rows)} diligenciadas", ip=ip)
+    db.flush()
+    return sub, resend, (not was_complete) and all_areas_submitted(db, period.id)

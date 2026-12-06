@@ -1,12 +1,13 @@
-import { CircleCheck, Download, RefreshCw, TriangleAlert } from 'lucide-react'
+import { ChevronRight, CircleCheck, Download, RefreshCw, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { adminApi, type AuditEntry, type Duplicate, type Occupancy } from '../../api'
 import { useAuth } from '../../auth'
+import { DuplicatesModal } from '../../components/DuplicatesModal'
 import { PlateSearch } from '../../components/PlateSearch'
 import { AuditTable } from './Audit'
 import { useAdmin } from './AdminLayout'
-import { Badge, Button, Card, Empty, Spinner, useToast } from '../../components/ui'
+import { Badge, Button, Card, Empty, Spinner, cx, useToast } from '../../components/ui'
 import { CATEGORIES } from '../../lib'
 
 const REFRESH_MS = 15000
@@ -16,6 +17,7 @@ export default function Dashboard() {
   const [tick, setTick] = useState(0)
   const { can } = useAuth()
   const canAudit = can('audit')
+  const [dupsOpen, setDupsOpen] = useState(false)
   const toast = useToast()
   const [occ, setOcc] = useState<Occupancy[] | null>(null)
   const [dups, setDups] = useState<Duplicate[]>([])
@@ -83,23 +85,29 @@ export default function Dashboard() {
       </div>
 
       <div className="grid gap-6 xl:grid-cols-2">
-        <Card className="p-5">
-          <h2 className="mb-3 flex items-center gap-2 font-semibold">
-            {dups.length ? <TriangleAlert className="size-5 text-amber-500" /> : <CircleCheck className="size-5 text-emerald-500" />}
-            Placas duplicadas en el mes
-          </h2>
-          {dups.length === 0 ? <p className="text-sm text-gris">Sin duplicados.</p> : (
-            <ul className="divide-y divide-slate-100">
-              {dups.map(d => (
-                <li key={d.plate} className="py-2.5 text-sm">
-                  <span className="font-mono font-semibold">{d.plate}</span>
-                  <ul className="mt-1 space-y-0.5 text-slate-600">
-                    {d.slots.map(s => <li key={s.slot_id}>· {s.ref} <span className="text-slate-400">{s.area ?? 'sin área'}</span></li>)}
-                  </ul>
-                </li>
-              ))}
-            </ul>
-          )}
+        <Card className={cx('p-0 transition', dups.length > 0 && 'border-l-4 border-l-tic hover:shadow-md hover:ring-2 hover:ring-tic')}>
+          <button type="button" disabled={dups.length === 0} onClick={() => setDupsOpen(true)}
+            className="block w-full rounded-xl p-5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tic enabled:cursor-pointer disabled:cursor-default"
+            title={dups.length ? 'Ver el detalle de las plazas en conflicto' : undefined}>
+            <h2 className="mb-3 flex items-center gap-2 font-semibold">
+              {dups.length ? <TriangleAlert className="size-5 text-amber-500" /> : <CircleCheck className="size-5 text-emerald-500" />}
+              <span className="flex-1">Placas duplicadas en el mes</span>
+              {dups.length > 0 && <Badge tone="amber">{dups.length}</Badge>}
+            </h2>
+            {dups.length === 0 ? <p className="text-sm text-gris">Sin duplicados.</p> : (<>
+              <ul className="divide-y divide-slate-100">
+                {dups.slice(0, 4).map(d => (
+                  <li key={d.plate} className="py-2 text-sm">
+                    <span className="font-mono font-semibold">{d.plate}</span>
+                    <span className="ml-2 text-slate-500">{d.slots.map(s => s.ref).join(' · ')}</span>
+                  </li>
+                ))}
+              </ul>
+              {dups.length > 4 && <p className="mt-1 text-xs text-gris">y {dups.length - 4} más…</p>}
+              <span className="mt-3 inline-flex items-center gap-1 text-sm font-bold text-gov">
+                {can('write') ? 'Ver detalle y corregir' : 'Ver detalle'}<ChevronRight className="size-4" /></span>
+            </>)}
+          </button>
         </Card>
 
         <Card className="p-5">
@@ -112,6 +120,9 @@ export default function Dashboard() {
           )}
         </Card>
       </div>
+
+      <DuplicatesModal open={dupsOpen} onClose={() => setDupsOpen(false)} period={current} areas={areas} dups={dups}
+        writable={can('write')} onChanged={async () => { await load(); setTick(t => t + 1) }} />
 
       {canAudit && <Card className="p-5">
         <div className="mb-3 flex items-center"><h2 className="flex-1 font-semibold">Últimos cambios</h2>

@@ -32,7 +32,12 @@ export interface AuditEntry {
   id: number; period_id: number | null; slot_id: number | null; actor: string; action: string
   slot_ref: string | null; field: string | null; old_value: string | null; new_value: string | null; created_at: string
 }
-export interface PortalInfo { area: string; area_slug: string; period: Period | null; read_only: boolean }
+export interface Submission {
+  macro_area_id: number; area: string; first_submitted_at: string; submitted_at: string
+  filled: number; empty: number; times: number
+}
+export interface SubmitResult { submission: Submission; resend: boolean; all_submitted: boolean }
+export interface PortalInfo { area: string; area_slug: string; period: Period | null; read_only: boolean; submission: Submission | null }
 
 export type Role = 'admin' | 'editor' | 'consulta'
 export type Permission = 'read' | 'write' | 'audit' | 'links' | 'critical'
@@ -143,6 +148,7 @@ export const adminApi = {
     request<Conflict[]>(`/api/periods/${periodId}/check-plate?${new URLSearchParams({ placa, slot_id: String(slotId) })}`, {}, true),
   occupancy: (periodId: number) => request<Occupancy[]>(`/api/periods/${periodId}/occupancy`, {}, true),
   duplicates: (periodId: number) => request<Duplicate[]>(`/api/periods/${periodId}/duplicates`, {}, true),
+  submissions: (periodId: number) => request<Submission[]>(`/api/periods/${periodId}/submissions`, {}, true),
   areas: () => request<MacroArea[]>('/api/macro-areas', {}, true),
   regenerate: (id: number) => request<MacroArea>(`/api/macro-areas/${id}/regenerate`, { method: 'POST' }, true),
   audit: (periodId?: number) =>
@@ -166,6 +172,8 @@ export const portalApi = {
     request<Conflict[]>(`/api/portal/${encodeURIComponent(code)}/check-plate?${new URLSearchParams({ placa, slot_id: String(slotId) })}`),
   release: (code: string, slotId: number) =>
     request<SlotUpdateResult>(`/api/portal/${encodeURIComponent(code)}/slots/${slotId}/release`, { method: 'POST' }),
+  /** «Subir lo diligenciado»: registra el envío del área y avisa por correo a la administración */
+  submit: (code: string) => request<SubmitResult>(`/api/portal/${encodeURIComponent(code)}/submit`, { method: 'POST' }),
   update: (code: string, slotId: number, body: SlotPatch) =>
     request<SlotUpdateResult>(`/api/portal/${encodeURIComponent(code)}/slots/${slotId}`, { method: 'PATCH', body: json(body) }),
 }

@@ -11,6 +11,7 @@ const ACTIONS: Record<string, string> = {
   invite_user: 'Usuario invitado', activate_user: 'Cuenta activada', update_user: 'Usuario modificado',
   delete_user: 'Usuario eliminado', reset_link: 'Enlace de clave', reset_password: 'Clave restablecida',
   change_password: 'Cambio de clave', forgot_password: 'Recuperación de clave',
+  temp_password: 'Nueva clave temporal', area_submit: 'Subió lo diligenciado',
 }
 
 function Val({ v }: { v: string | null }) {

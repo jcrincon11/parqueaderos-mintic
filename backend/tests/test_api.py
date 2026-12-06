@@ -454,12 +454,12 @@ def test_forgot_password_flow(client, monkeypatch):
                     headers={"X-Forwarded-For": "10.0.0.1"})
     assert r.status_code == 200 and r.json()["message"] == msg and sent == []
 
-    # correo registrado (mayúsculas): se envía enlace de 1 hora con reset=True
+    # correo registrado (mayúsculas): se envía enlace de un solo uso con reset=True
     r = client.post("/api/auth/forgot-password", json={"email": " ADMIN@mintic.gov.co "},
                     headers={"X-Forwarded-For": "10.0.0.2"})
     assert r.status_code == 200 and r.json()["message"] == msg
-    to, _name, _role, link, reset, hours = sent[0]
-    assert to == "admin@mintic.gov.co" and reset is True and hours == 1
+    to, _name, _role, link, reset = sent[0]
+    assert to == "admin@mintic.gov.co" and reset is True
     assert link.startswith("http") and "/activar/" in link
     token = link.rsplit("/", 1)[1]
     assert client.get(f"/api/auth/invite/{token}").json()["reset"] is True
@@ -506,3 +506,108 @@ def test_clone_clearing_sorteo(client):
         assert s["macro_area_id"] == o["macro_area_id"] and s["slot_number"] == o["slot_number"]
         if not s["is_sorteo"]:
             assert (s["nombre"], s["placa"]) == (o["nombre"], o["placa"])
+
+
+# --- Plantilla de correo, enlaces sin vencimiento visible, envíos por área ------
+def test_mail_template_brand_and_no_expiry_text():
+    from app import mailer
+    for page in (mailer._html("Ana", "Editor", "https://x.test/activar/t", False),
+                 mailer._html(None, "Editor", "https://x.test/activar/t", True),
+                 mailer._welcome_html("Ana", "Editor", "a@mintic.gov.co", "Ana#1234", "https://x.test/admin", False)):
+        assert "/logo-tic-color.png" in page and "/mail-franja.png" in page
+        assert "logo-tic-blanco" not in page and "MinTIC" not in page
+        assert "vence" not in page and "horas" not in page
+    assert "vence" not in mailer._text("Ana", "Editor", "https://x.test/activar/t", True)
+
+
+def test_admin_link_has_wide_validity_and_is_invalidated(client):
+    from datetime import datetime, timezone
+    new = client.post("/api/users", json={"email": "enlaces@mintic.gov.co", "role": "consulta"}, headers=H).json()
+    E = login(client, "enlaces@mintic.gov.co", new["temp_password"])
+    me = new["user"]
+    r = client.post(f"/api/users/{me['id']}/invite", headers=H).json()
+    exp = datetime.fromisoformat(r["expires_at"].replace("Z", "+00:00"))
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    assert (exp - datetime.now(timezone.utc)).days >= 29
+    token = r["activation_link"].rsplit("/", 1)[1]
+    # generar uno nuevo invalida el anterior
+    token2 = client.post(f"/api/users/{me['id']}/invite", headers=H).json()["activation_link"].rsplit("/", 1)[1]
+    assert client.get(f"/api/auth/invite/{token}").status_code == 404
+    # cambiar la contraseña en Mi cuenta también lo invalida
+    r = client.post("/api/auth/change-password",
+                    json={"current_password": new["temp_password"], "new_password": "Enlaces#2026"}, headers=E)
+    assert r.status_code == 200
+    assert client.get(f"/api/auth/invite/{token2}").status_code == 404
+    client.delete(f"/api/users/{me['id']}", headers=H)
+
+
+def test_area_submissions_and_notifications(client, monkeypatch):
+    from app import mailer
+    from app.routers import portal as portal_router
+    portal_router.submit_limiter.reset()
+    notices = []
+    monkeypatch.setattr(mailer, "send_notice", lambda rcpt, content: notices.append((rcpt, content)) or len(rcpt))
+
+    areas = {a["slug"]: a for a in client.get("/api/macro-areas", headers=H).json()}   # códigos vigentes
+    by_id = {a["id"]: a for a in areas.values()}
+    first = areas["viceministerio-ctv"]["access_code"]
+    period = client.get(f"/api/portal/{first}").json()["period"]
+    required = {s["macro_area_id"] for s in slots(client, period["id"]) if s["macro_area_id"]}
+    assert required
+    codes = [by_id[i]["access_code"] for i in sorted(required)]
+
+    # un área sin plazas no puede enviar
+    empty_areas = [a for a in areas.values() if a["id"] not in required]
+    if empty_areas:
+        assert client.post(f"/api/portal/{empty_areas[0]['access_code']}/submit").status_code == 400
+
+    # envío parcial: se acepta aunque haya plazas sin diligenciar
+    r = client.post(f"/api/portal/{codes[0]}/submit")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    sub = body["submission"]
+    assert body["resend"] is False and sub["filled"] + sub["empty"] > 0 and sub["times"] == 1
+    assert client.get(f"/api/portal/{codes[0]}").json()["submission"]["filled"] == sub["filled"]
+    rcpt, (subject, html, text) = notices[-1]
+    assert [e for e, _ in rcpt] == ["admin@mintic.gov.co"]          # solo administradores
+    assert by_id[sorted(required)[0]]["name"] in subject and "subió" in subject
+    assert f"{sub['filled']} de {sub['filled'] + sub['empty']}" in text
+
+    # reenvío: actualiza, no duplica
+    r = client.post(f"/api/portal/{codes[0]}/submit").json()
+    assert r["resend"] is True and r["submission"]["times"] == 2 and "actualizó" in notices[-1][1][0]
+
+    # las demás áreas; con la última llega el correo de cierre a admin + coordinadores
+    n_before = len(notices)
+    for i, code in enumerate(codes[1:], start=1):
+        r = client.post(f"/api/portal/{code}/submit").json()
+        assert r["all_submitted"] is (i == len(codes) - 1)
+    closing = [n for n in notices[n_before:] if n[1][0].startswith("100 %")]
+    assert len(closing) == 1
+    assert {e for e, _ in closing[0][0]} >= {"admin@mintic.gov.co", "editor@mintic.gov.co"}
+    assert all(by_id[i]["name"] in closing[0][1][2] for i in required)
+    # un reenvío posterior no repite el cierre
+    client.post(f"/api/portal/{codes[0]}/submit")
+    assert len([n for n in notices if n[1][0].startswith("100 %")]) == 1
+
+    subs = client.get(f"/api/periods/{period['id']}/submissions", headers=H).json()
+    assert {s["macro_area_id"] for s in subs} == required
+
+    # límite anti-spam por área y periodo cerrado
+    portal_router.submit_limiter.reset()
+    for _ in range(5):
+        client.post(f"/api/portal/{codes[0]}/submit")
+    assert client.post(f"/api/portal/{codes[0]}/submit").status_code == 429
+    portal_router.submit_limiter.reset()
+    client.patch(f"/api/periods/{period['id']}", json={"is_open": False}, headers=H)
+    assert client.post(f"/api/portal/{codes[0]}/submit").status_code == 423
+    client.patch(f"/api/periods/{period['id']}", json={"is_open": True}, headers=H)
+
+
+def test_notice_without_smtp_does_not_fail():
+    from app import mailer
+    content = mailer.area_submitted_content("Área Ficticia", "Diciembre 2026", "05/12/2026 09:00 a. m.", 3, 2, False)
+    assert mailer.send_notice([("admin@mintic.gov.co", None)], content) == 0
+    page = mailer._page(None, content[1], "Abrir el panel", mailer.PANEL_URL)
+    assert "Área Ficticia" in page and "3 de 5" in page

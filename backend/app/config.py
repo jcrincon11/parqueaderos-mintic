@@ -47,7 +47,9 @@ JWT_SECRET = os.getenv("JWT_SECRET", "").strip() or ADMIN_TOKEN
 if JWT_SECRET in ("admin-dev", ""):
     log.warning("JWT_SECRET no definido: se usa una clave de desarrollo. Defínalo en producción.")
 JWT_HOURS = float(os.getenv("JWT_HOURS", "10"))
-INVITE_HOURS = float(os.getenv("INVITE_HOURS", "72"))
+# Enlaces de activación / restablecimiento: no se muestra vencimiento al usuario; se invalidan al
+# usarse o al generar uno nuevo. Vigencia técnica amplia como respaldo de seguridad.
+LINK_VALID_DAYS = float(os.getenv("LINK_VALID_DAYS", "30"))
 
 # URL pública del frontend (para los enlaces de activación de los correos)
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173").strip().rstrip("/")

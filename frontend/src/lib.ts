@@ -43,6 +43,9 @@ export function slotLabel(s: Slot): string {
   return s.is_double ? `${base} - Cupo ${s.slot_index}` : base
 }
 
+/** Campos que administrador y coordinador pueden editar en una plaza. */
+export const ADMIN_EDITABLE = ['area_label', 'placa', 'cargo', 'dependencia', 'nombre', 'observaciones', 'day_mon', 'day_tue', 'day_wed', 'day_thu', 'day_fri']
+
 export const excelRef = (s: Slot) => `${s.sheet_name.trim()}!fila ${s.excel_row}`
 
 /** Vista previa local de la normalización que hace el servidor. */

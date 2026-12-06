@@ -60,7 +60,7 @@ function InviteBox({ r, onClose }: { r: InviteResult; onClose: () => void }) {
             <CopyButton text={r.activation_link} />
           </div>
           <div className="mt-2 flex items-center text-xs text-gris">
-            <span className="flex-1">Enlace personal de un solo uso{r.expires_at && <> · vence {fmtDate(r.expires_at)}</>}</span>
+            <span className="flex-1">Enlace personal de un solo uso: deja de funcionar al usarse o si se genera uno nuevo.</span>
             <button type="button" className="font-semibold text-gov hover:underline" onClick={onClose}>Cerrar</button>
           </div>
         </>

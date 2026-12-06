@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from .. import services as svc
 from ..auth import require
-from ..config import FRONTEND_URL, INVITE_HOURS
+from ..config import FRONTEND_URL, LINK_VALID_DAYS
 from ..db import get_db
 from ..mailer import send_invite, send_welcome, smtp_configured
 from ..models import User
@@ -47,12 +47,12 @@ def _active_admins(db: Session) -> int:
 def _issue_invite(db: Session, u: User, actor: User) -> InviteResult:
     token, token_hash = new_invite_token()
     u.invite_token_hash = token_hash
-    u.invite_expires_at = datetime.now(timezone.utc) + timedelta(hours=INVITE_HOURS)
+    u.invite_expires_at = datetime.now(timezone.utc) + timedelta(days=LINK_VALID_DAYS)
     reset = u.password_hash is not None
     svc.audit(db, actor.email, "reset_link" if reset else "invite_user", field=u.email, new=u.role)
     db.commit()
     link = f"{FRONTEND_URL}/activar/{token}"
-    sent = send_invite(u.email, u.name, ROLE_LABELS.get(u.role, u.role), link, reset, int(INVITE_HOURS))
+    sent = send_invite(u.email, u.name, ROLE_LABELS.get(u.role, u.role), link, reset)
     return InviteResult(user=user_out(u), activation_link=link, login_url=LOGIN_URL, email_sent=sent,
                         smtp_configured=smtp_configured(), expires_at=u.invite_expires_at)
 

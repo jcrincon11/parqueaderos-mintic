@@ -13,6 +13,7 @@ from ..db import get_db
 from ..excel_export import export_workbook
 from ..models import AuditLog, MacroArea, ParkingSlot, Period, User
 from ..schemas import (
+    SubmissionOut,
     AuditOut, Conflict, DuplicateOut, MacroAreaOut, OccupancyOut, PeriodCreate, PeriodOut, PeriodPatch,
     SlotOut, SlotPatch, SlotUpdateResult,
 )
@@ -118,6 +119,14 @@ def period_duplicates(period_id: int, db: Session = Depends(get_db)):
                                                    area=s.macro_area.name if s.macro_area else None)
                                           for s in slots])
             for p, slots in sorted(svc.find_duplicates(db, period_id).items())]
+
+
+@router.get("/periods/{period_id}/submissions", response_model=list[SubmissionOut])
+def period_submissions(period_id: int, db: Session = Depends(get_db)):
+    """Envíos («Subir lo diligenciado») de las macro-áreas en el periodo."""
+    from .portal import submission_out
+    _period(db, period_id)
+    return sorted((submission_out(s) for s in svc.submissions(db, period_id)), key=lambda s: s.area)
 
 
 @router.get("/periods/{period_id}/check-plate", response_model=list[Conflict])

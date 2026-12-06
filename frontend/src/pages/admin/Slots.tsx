@@ -5,10 +5,9 @@ import { adminApi, ApiError, type Category, type Slot, type SlotPatch } from '..
 import { useAuth } from '../../auth'
 import { SlotEditor } from '../../components/SlotEditor'
 import { Empty, Spinner, Toggle, cx, inputCls, useToast } from '../../components/ui'
-import { CATEGORIES, slotLabel } from '../../lib'
+import { ADMIN_EDITABLE, CATEGORIES, slotLabel } from '../../lib'
 import { useAdmin } from './AdminLayout'
 
-const ADMIN_EDITABLE = ['area_label', 'placa', 'cargo', 'dependencia', 'nombre', 'observaciones', 'day_mon', 'day_tue', 'day_wed', 'day_thu', 'day_fri']
 
 export default function Slots() {
   const { current, areas } = useAdmin()

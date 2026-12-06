@@ -118,3 +118,20 @@ class AuditLog(Base):
     new_value: Mapped[str | None] = mapped_column(Text)
     ip: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class AreaSubmission(Base):
+    """Envío («Subir lo diligenciado») de una macro-área para un periodo. Uno por área y periodo;
+    los reenvíos actualizan la fecha y el resumen."""
+    __tablename__ = "area_submissions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    period_id: Mapped[int] = mapped_column(ForeignKey("periods.id", ondelete="CASCADE"), index=True)
+    macro_area_id: Mapped[int] = mapped_column(ForeignKey("macro_areas.id", ondelete="CASCADE"))
+    first_submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    filled: Mapped[int] = mapped_column(Integer, default=0)
+    empty: Mapped[int] = mapped_column(Integer, default=0)
+    times: Mapped[int] = mapped_column(Integer, default=1)
+
+    macro_area: Mapped[MacroArea] = relationship()
+    __table_args__ = (UniqueConstraint("period_id", "macro_area_id", name="uq_submission_area"),)

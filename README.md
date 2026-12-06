@@ -40,7 +40,7 @@ cd backend && python -m pytest -q
 |---|---|---|
 | `DATABASE_URL` | `sqlite:///backend/parqueaderos.db` | PostgreSQL/Supabase: `postgresql+psycopg://user:pass@host:5432/db` (instalar `psycopg[binary]`) |
 | `JWT_SECRET` | `ADMIN_TOKEN` | firma de las sesiones (Render la genera) |
-| `JWT_HOURS` / `INVITE_HOURS` | `10` / `72` | duración de la sesión y del enlace de activación |
+| `JWT_HOURS` / `LINK_VALID_DAYS` | `10` / `30` | duración de la sesión; vigencia técnica de los enlaces de activación/restablecimiento (no se muestra al usuario: se invalidan al usarse o al generar uno nuevo) |
 | `FRONTEND_URL` | `http://localhost:5173` | base de los enlaces de activación de los correos |
 | `ALLOWED_EMAIL_DOMAINS` | `mintic.gov.co` | dominios que se pueden invitar (vacío = cualquiera) |
 | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` | `jcrincon@mintic.gov.co` / — | administrador inicial (se crea al arrancar si no existe) |
@@ -60,12 +60,14 @@ cd backend && python -m pytest -q
 
 Los usuarios se crean en **Usuarios** (solo admin): el sistema genera una **contraseña temporal** (primera palabra del nombre o del correo + carácter especial + 4 dígitos aleatorios, p. ej. `Nombre#1234`), la muestra una sola vez para copiarla y, si SMTP está configurado, la envía en el correo de bienvenida. La persona ingresa de inmediato y verá un aviso recomendando cambiarla en **Mi cuenta** (`must_change_password`). Para restablecer el acceso, el admin elige *Clave temporal* (nueva contraseña temporal, cierra sesiones) o *Enlace* (enlace de un solo uso `/activar/<token>` para que la persona cree su contraseña). Cualquier usuario puede editar su nombre en **Mi cuenta** (`PATCH /api/auth/me`); el admin puede editar el de todos, incluido el suyo. Política: mínimo 8 caracteres, una mayúscula, un número y un carácter especial. Contraseñas con bcrypt; sesiones JWT HS256 que se invalidan al cambiar clave, rol o estado.
 
-**¿Olvidó su contraseña?** En el login, la persona pide un enlace (`POST /api/auth/forgot-password`). La respuesta es siempre la misma exista o no el correo (no revela cuentas), el enlace vence en 1 hora y es de un solo uso, y hay límite de 3 solicitudes cada 15 min por IP y por correo. Requiere SMTP; sin `SMTP_HOST` solo queda una advertencia en el log.
+**¿Olvidó su contraseña?** En el login, la persona pide un enlace (`POST /api/auth/forgot-password`). La respuesta es siempre la misma exista o no el correo (no revela cuentas), el enlace es de un solo uso (se anula al usarse, al pedir otro o al cambiar la contraseña), y hay límite de 3 solicitudes cada 15 min por IP y por correo. Requiere SMTP; sin `SMTP_HOST` solo queda una advertencia en el log.
 
 ## Reglas clave
 - Cada cupo guarda su coordenada inmutable `sheet_name` + `excel_row` (+ `slot_index` 1/2 en las 15 plazas dobles de carro).
 - El portal solo devuelve y permite editar cupos de la macro-área del enlace en el periodo activo; N°, área, SORTEO y plazas fijas son de solo lectura y el servidor rechaza cualquier intento de cambiarlos.
 - Periodo cerrado ⇒ portal en solo lectura (HTTP 423 al intentar guardar).
+- **Subir lo diligenciado** (`POST /api/portal/<código>/submit`): cada área guarda sus plazas una a una (no es obligatorio llenarlas todas) y al final registra su envío en `area_submissions` (fecha, plazas con datos y vacías; los reenvíos actualizan). Cada envío notifica por correo a los administradores activos; cuando la última macro-área con cupos completa su primer envío, se envía un correo de cierre a administradores y coordinadores (`editor`). Máx. 5 envíos cada 10 min por área. El estado se ve en **Enlaces por área** (`GET /api/periods/<id>/submissions`).
+- **Placas duplicadas** (Vista global): la tarjeta abre una ventana con todas las plazas en conflicto; administrador y coordinador las corrigen ahí mismo, consulta solo las ve.
 - El portal rechaza (HTTP 409) una placa que ya figura en otra plaza del mismo periodo e indica dónde; la administración solo recibe advertencia. Las dependencias solo pueden editar las plazas existentes de su macro-área (no pueden crear cupos).
 - "Copiar del mes anterior" clona el periodo; opcionalmente vacía funcionario y vehículo de los cupos de sorteo (conserva N°, área y la marca/etiqueta SORTEO).
 - Exportación: solo se escriben las celdas cuyo valor cambió; el relleno verde `#92D050` solo se pone/quita si cambió el estado de sorteo. Todo lo demás queda igual que en la plantilla.
