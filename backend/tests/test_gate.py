@@ -292,6 +292,8 @@ def test_week_export_layout(gate_client, porteria_h, ocupacion_h):
     assert [ws.cell(3, c).value for c in range(7, 12)] == ["PLACA", "CONDUCTOR", "INGRESA CON DIRECTIVO",
                                                           "HORA REGISTRO", "CONFIRMÓ"]
     assert ws["A4"].value == "VEHICULOS"
+    assert ws["A3"].fill.fgColor.rgb == "FF002552" and ws["A3"].font.name == "Verdana"   # identidad visual
+    assert ws["C5"].font.name == "Verdana" or ws["C5"].value is None
     bici = wb["BICICLETAS (SEMANA)"]
     assert [bici.cell(1, c).value for c in range(1, 9)] == ["NOMBRE", "DEPENDENCIA", "L", "M", "X", "J", "V", "TOTAL DÍAS"]
     names = [bici.cell(r_, 1).value for r_ in range(2, bici.max_row + 1)]

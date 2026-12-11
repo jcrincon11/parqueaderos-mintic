@@ -17,9 +17,11 @@ from .normalize import fold
 
 MESES = ("ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE",
          "OCTUBRE", "NOVIEMBRE", "DICIEMBRE")
-HEAD_FILL = PatternFill(fill_type="solid", start_color="FF3366CC", end_color="FF3366CC")
-HEAD_FONT = Font(bold=True, color="FFFFFFFF")
-TITLE_FONT = Font(bold=True, color="FF3366CC")
+# Identidad visual: Verdana 11 en documentos Office; azul institucional #002552
+FONT = "Verdana"
+HEAD_FILL = PatternFill(fill_type="solid", start_color="FF002552", end_color="FF002552")
+HEAD_FONT = Font(name=FONT, size=11, bold=True, color="FFFFFFFF")
+TITLE_FONT = Font(name=FONT, size=11, bold=True, color="FF002552")
 LEFT_HEAD = ("# PARQUEADERO", "PLACA", "NOMBRE", "HORA REGISTRO", "CONFIRMÓ")
 RIGHT_HEAD = ("PLACA", "CONDUCTOR", "INGRESA CON DIRECTIVO", "HORA REGISTRO", "CONFIRMÓ")
 BLOCKS = (("VEHICULOS", ("CARRO",)), ("MOTOCICLETAS", ("MOTO",)), ("BICICLETAS", ("BICICLETA", "PATINETA")))
@@ -48,10 +50,21 @@ def _widths(ws, widths: dict[int, int]):
         ws.column_dimensions[get_column_letter(col)].width = w
 
 
+def _finish(ws):
+    """Verdana 11 en todas las celdas sin estilo propio y márgenes de impresión institucionales."""
+    for row in ws.iter_rows():
+        for c in row:
+            if c.value is not None and c.font.name != FONT:
+                c.font = Font(name=FONT, size=11, bold=c.font.b)
+    ws.page_margins.top = ws.page_margins.bottom = 0.98
+    ws.page_margins.left = ws.page_margins.right = 1.18
+    ws.page_margins.header = ws.page_margins.footer = 0.49
+
+
 def _day_sheet(wb, d: date, entries: list[GateEntry]):
     ws = wb.create_sheet(sheet_name(d))
     ws["A1"] = d.strftime("%d/%m/%Y")
-    ws["A1"].font = Font(bold=True, size=13)
+    ws["A1"].font = Font(name=FONT, size=11, bold=True)
     _head(ws, 3, 1, LEFT_HEAD)
     _head(ws, 3, 7, RIGHT_HEAD)
     row = 4
@@ -69,7 +82,8 @@ def _day_sheet(wb, d: date, entries: list[GateEntry]):
         for i, v in enumerate((e.placa, e.conductor, e.con_directivo, hora(e.entry_at), e.entry_confirmed_by)):
             ws.cell(orow, 7 + i, v)
         orow += 1
-    _widths(ws, {1: 15, 2: 12, 3: 34, 4: 15, 5: 22, 6: 3, 7: 12, 8: 28, 9: 16, 10: 15, 11: 22})
+    _widths(ws, {1: 17, 2: 13, 3: 38, 4: 17, 5: 24, 6: 3, 7: 13, 8: 30, 9: 18, 10: 17, 11: 24})
+    _finish(ws)
 
 
 def _bike_sheet(wb, days: list[tuple[date, list[GateEntry]]]):
@@ -90,7 +104,8 @@ def _bike_sheet(wb, days: list[tuple[date, list[GateEntry]]]):
             if d.weekday() < 5:
                 ws.cell(r, 3 + d.weekday(), "X").alignment = Alignment(horizontal="center")
         ws.cell(r, 8, len(p["days"])).alignment = Alignment(horizontal="center")
-    _widths(ws, {1: 34, 2: 30, 3: 5, 4: 5, 5: 5, 6: 5, 7: 5, 8: 12})
+    _widths(ws, {1: 38, 2: 32, 3: 6, 4: 6, 5: 6, 6: 6, 7: 6, 8: 14})
+    _finish(ws)
 
 
 def export_week(days: list[tuple[date, list[GateEntry]]]) -> BytesIO:
