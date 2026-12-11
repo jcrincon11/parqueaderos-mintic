@@ -8,11 +8,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import gate
-from ..auth import RateLimiter, client_ip
+from .. import services as svc
+from ..auth import RateLimiter, client_ip, require
 from ..db import get_db
-from ..models import GateEntry
+from ..models import GateEntry, User
 from ..normalize import clean_text, extract_plates, normalize_plate_input
-from ..schemas import CatalogOut, GateEntryIn, TicketOut
+from ..schemas import CatalogOut, ConfirmIn, GateEntryIn, GateEntryOut, PorteriaEntryIn, TicketOut
 
 router = APIRouter(prefix="/api/gate", tags=["gate"])
 # Anti-spam del formulario público: máx. 10 registros cada 10 min por dispositivo (IP real tras el proxy)
@@ -79,3 +80,95 @@ def get_ticket(code: str, db: Session = Depends(get_db)):
     if not e:
         raise HTTPException(404, "Ticket no encontrado")
     return e
+
+
+# --- Portería (permiso gate) -------------------------------------------------------
+can_gate = require("gate")
+
+
+def entry_out(db: Session, e: GateEntry, context: bool = False) -> GateEntryOut:
+    out = GateEntryOut.model_validate(e)
+    if context:
+        out.warnings = gate.entry_warnings(db, e)
+        out.assigned_to = gate.assigned_today(db, e.category, e.plaza)
+    return out
+
+
+def _actor(user: User, by: str) -> str:
+    return f"{user.email} ({clean_text(by)})"[:120]
+
+
+def _get(db: Session, entry_id: int) -> GateEntry:
+    e = db.get(GateEntry, entry_id)
+    if not e:
+        raise HTTPException(404, "Registro no encontrado")
+    return e
+
+
+def _transition(db: Session, entry_id: int, expected: str, new: str, body: ConfirmIn, user: User,
+                request: Request, action: str) -> GateEntryOut:
+    e = _get(db, entry_id)
+    if e.status != expected:
+        raise HTTPException(409, "Este registro ya fue procesado")
+    now = gate.now_utc()
+    e.status = new
+    if new == "DENTRO":
+        e.entry_confirmed_at, e.entry_confirmed_by = now, clean_text(body.confirmed_by)
+    elif new == "LIBERADO":
+        e.released_at = now
+    elif new == "RECHAZADO":
+        e.entry_confirmed_by = clean_text(body.confirmed_by)
+    svc.audit(db, _actor(user, body.confirmed_by), action, field=f"gate:{e.id}", old=expected, new=new,
+              ip=client_ip(request))
+    db.commit()
+    return entry_out(db, e)
+
+
+@router.get("/porteria/pending", response_model=list[GateEntryOut])
+def porteria_pending(db: Session = Depends(get_db), user: User = Depends(can_gate)):
+    rows = db.scalars(select(GateEntry).where(GateEntry.status == "PENDIENTE").order_by(GateEntry.id)).all()
+    return [entry_out(db, e, context=True) for e in rows]
+
+
+@router.get("/porteria/inside", response_model=list[GateEntryOut])
+def porteria_inside(db: Session = Depends(get_db), user: User = Depends(can_gate)):
+    return [entry_out(db, e) for e in gate.occupied_today(db)]
+
+
+@router.post("/porteria/entries", response_model=GateEntryOut, status_code=201)
+def porteria_direct_entry(body: PorteriaEntryIn, request: Request, db: Session = Depends(get_db),
+                          user: User = Depends(can_gate)):
+    e = build_entry(body, allow_official=True)
+    if e.category == "OFICIAL":
+        conductor = _upper(body.conductor)
+        con = (body.con_directivo or "").strip().upper()
+        if not conductor or con not in gate.CON_DIRECTIVO:
+            raise HTTPException(422, "Para vehículo oficial indique el conductor y si ingresa con directivo")
+        e.conductor, e.con_directivo = conductor, con
+    e.status = "DENTRO"
+    e.entry_confirmed_at, e.entry_confirmed_by = e.entry_at, clean_text(body.confirmed_by)
+    e.ip = client_ip(request)
+    db.add(e)
+    db.flush()
+    svc.audit(db, _actor(user, body.confirmed_by), "gate_direct_entry", field=f"gate:{e.id}", new="DENTRO",
+              ip=e.ip)
+    db.commit()
+    return entry_out(db, e)
+
+
+@router.post("/porteria/entries/{entry_id}/confirm", response_model=GateEntryOut)
+def porteria_confirm(entry_id: int, body: ConfirmIn, request: Request, db: Session = Depends(get_db),
+                     user: User = Depends(can_gate)):
+    return _transition(db, entry_id, "PENDIENTE", "DENTRO", body, user, request, "gate_confirm")
+
+
+@router.post("/porteria/entries/{entry_id}/reject", response_model=GateEntryOut)
+def porteria_reject(entry_id: int, body: ConfirmIn, request: Request, db: Session = Depends(get_db),
+                    user: User = Depends(can_gate)):
+    return _transition(db, entry_id, "PENDIENTE", "RECHAZADO", body, user, request, "gate_reject")
+
+
+@router.post("/porteria/entries/{entry_id}/release", response_model=GateEntryOut)
+def porteria_release(entry_id: int, body: ConfirmIn, request: Request, db: Session = Depends(get_db),
+                     user: User = Depends(can_gate)):
+    return _transition(db, entry_id, "DENTRO", "LIBERADO", body, user, request, "gate_release")

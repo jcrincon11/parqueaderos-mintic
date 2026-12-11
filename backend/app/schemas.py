@@ -1,6 +1,6 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ORM(BaseModel):
@@ -274,6 +274,12 @@ class GateEntryOut(ORM):
     warnings: list[str] = []
     assigned_to: str | None = None
 
+    @field_validator("entry_at", "entry_confirmed_at")
+    @classmethod
+    def _as_utc(cls, v: datetime | None) -> datetime | None:
+        """SQLite devuelve fechas sin zona: siempre se entregan como UTC explícito."""
+        return v.replace(tzinfo=timezone.utc) if v is not None and v.tzinfo is None else v
+
 
 class TicketOut(GateEntryOut):
     ticket_code: str
@@ -282,3 +288,13 @@ class TicketOut(GateEntryOut):
 class CatalogOut(BaseModel):
     categories: dict[str, list[int]]
     capacity: dict[str, dict[int, int]]
+
+
+class ConfirmIn(BaseModel):
+    confirmed_by: str = Field(min_length=1, max_length=80)
+
+
+class PorteriaEntryIn(GateEntryIn):
+    conductor: str | None = Field(default=None, max_length=120)
+    con_directivo: str | None = Field(default=None, max_length=20)
+    confirmed_by: str = Field(min_length=1, max_length=80)

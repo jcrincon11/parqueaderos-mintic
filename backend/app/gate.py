@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .layout import DOUBLE_CAR_SLOTS, LAYOUTS, Category
-from .models import GateEntry
+from .models import GateEntry, ParkingSlot, Period
 
 BOGOTA = timezone(timedelta(hours=-5), "COT")
 CATEGORIES = ("CARRO", "MOTO", "BICICLETA", "PATINETA", "OFICIAL")
@@ -56,3 +56,44 @@ def plaza_occupants(db: Session, category: str, plaza: int) -> list[GateEntry]:
 
 def new_ticket_code() -> str:
     return secrets.token_urlsafe(9)[:12]
+
+
+def entry_warnings(db: Session, e: GateEntry) -> list[str]:
+    """Avisos para el celador antes de confirmar. Nunca bloquean."""
+    inside = [o for o in occupied_today(db) if o.id != e.id]
+    out: list[str] = []
+    if e.category != "OFICIAL" and e.plaza is not None:
+        cap = catalog().get(e.category, {}).get(e.plaza, 1)
+        here = [o for o in inside if o.category == e.category and o.plaza == e.plaza]
+        if len(here) >= cap:
+            out.append(f"Plaza {e.plaza} ocupada por {' / '.join(o.nombre for o in here)}")
+    mine = set((e.plate_norm or "").split(",")) - {""}
+    for o in inside:
+        shared = mine & set((o.plate_norm or "").split(","))
+        if shared:
+            where = f"plaza {o.plaza}" if o.plaza is not None else o.category.lower()
+            out.append(f"La placa {sorted(shared)[0]} ya está dentro ({where})")
+    return out
+
+
+_DAY_FIELD = {0: "day_mon", 1: "day_tue", 2: "day_wed", 3: "day_thu", 4: "day_fri"}
+
+
+def assigned_today(db: Session, category: str, plaza: int | None) -> str | None:
+    """Titular de la plaza según la asignación mensual del mes calendario en curso. Solo informativo."""
+    if category == "OFICIAL" or plaza is None:
+        return None
+    today = today_bogota()
+    day_field = _DAY_FIELD.get(today.weekday())
+    if day_field is None:   # sábado y domingo no hay asignación
+        return None
+    period = db.scalar(select(Period).where(Period.year == today.year, Period.month == today.month))
+    if not period:
+        return None
+    slots = db.scalars(select(ParkingSlot).where(ParkingSlot.period_id == period.id,
+                                                 ParkingSlot.category == category,
+                                                 ParkingSlot.slot_number == plaza)
+                       .order_by(ParkingSlot.slot_index)).all()
+    names = [s.nombre for s in slots if s.nombre
+             and (category != Category.PATINETA.value or getattr(s, day_field))]
+    return " / ".join(names) or None

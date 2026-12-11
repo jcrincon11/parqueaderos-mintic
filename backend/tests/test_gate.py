@@ -146,3 +146,97 @@ def test_rate_limit_is_per_forwarded_ip(gate_client, monkeypatch):
     codes = [gate_client.post("/api/gate/entries", json=body, headers=h1).status_code for _ in range(3)]
     assert codes == [201, 201, 429]
     assert gate_client.post("/api/gate/entries", json=body, headers=h2).status_code == 201
+
+
+# --- Task 4: portería ------------------------------------------------------------
+def _pending(c, **kw):
+    body = {"category": "CARRO", "plaza": 5, "placa": "PRB001", "nombre": "P", "tipo_persona": "FUNCIONARIO", **kw}
+    r = c.post("/api/gate/entries", json=body)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def _confirm(c, h, entry_id, by="Celador Prueba"):
+    return c.post(f"/api/gate/porteria/entries/{entry_id}/confirm", json={"confirmed_by": by}, headers=h)
+
+
+def _find_pending(c, h, entry_id):
+    return next(x for x in c.get("/api/gate/porteria/pending", headers=h).json() if x["id"] == entry_id)
+
+
+def test_confirm_flow_keeps_registration_time(gate_client, porteria_h):
+    t = _pending(gate_client)
+    assert _find_pending(gate_client, porteria_h, t["id"])["status"] == "PENDIENTE"
+    r = _confirm(gate_client, porteria_h, t["id"], "Celador Uno")
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "DENTRO" and r.json()["entry_confirmed_by"] == "Celador Uno"
+    assert r.json()["entry_at"] == t["entry_at"]
+    again = _confirm(gate_client, porteria_h, t["id"], "X")
+    assert again.status_code == 409 and again.json()["detail"] == "Este registro ya fue procesado"
+
+
+def test_occupied_plaza_warns_but_does_not_block(gate_client, porteria_h):
+    a = _pending(gate_client, plaza=8, placa="OCU001")
+    _confirm(gate_client, porteria_h, a["id"])
+    b = _pending(gate_client, plaza=8, placa="OCU002")
+    assert any("Plaza 8 ocupada" in w for w in _find_pending(gate_client, porteria_h, b["id"])["warnings"])
+    assert _confirm(gate_client, porteria_h, b["id"]).status_code == 200
+
+
+def test_same_plate_inside_warns(gate_client, porteria_h):
+    a = _pending(gate_client, plaza=9, placa="DUP001")
+    _confirm(gate_client, porteria_h, a["id"])
+    b = _pending(gate_client, plaza=10, placa="dup-001")
+    assert any("DUP001 ya está dentro" in w for w in _find_pending(gate_client, porteria_h, b["id"])["warnings"])
+
+
+def test_double_plaza_allows_two(gate_client, porteria_h):
+    for placa in ("DBL001", "DBL002"):
+        e = _pending(gate_client, plaza=53, placa=placa)
+        assert _find_pending(gate_client, porteria_h, e["id"])["warnings"] == []
+        _confirm(gate_client, porteria_h, e["id"])
+    third = _pending(gate_client, plaza=53, placa="DBL003")
+    assert any("Plaza 53 ocupada" in w for w in _find_pending(gate_client, porteria_h, third["id"])["warnings"])
+
+
+def test_release_and_reject(gate_client, porteria_h):
+    a = _pending(gate_client, plaza=16, placa="REL001")
+    _confirm(gate_client, porteria_h, a["id"])
+    r = gate_client.post(f"/api/gate/porteria/entries/{a['id']}/release", json={"confirmed_by": "C"}, headers=porteria_h)
+    assert r.status_code == 200 and r.json()["status"] == "LIBERADO"
+    assert all(x["id"] != a["id"] for x in gate_client.get("/api/gate/porteria/inside", headers=porteria_h).json())
+    b = _pending(gate_client, plaza=17, placa="REJ001")
+    r = gate_client.post(f"/api/gate/porteria/entries/{b['id']}/reject", json={"confirmed_by": "C"}, headers=porteria_h)
+    assert r.status_code == 200 and r.json()["status"] == "RECHAZADO"
+    assert gate_client.get(f"/api/gate/entries/by-ticket/{b['ticket_code']}").json()["status"] == "RECHAZADO"
+
+
+def test_official_vehicle_direct_entry(gate_client, porteria_h):
+    r = gate_client.post("/api/gate/porteria/entries", headers=porteria_h, json={
+        "category": "OFICIAL", "placa": "OFI001", "nombre": "Directivo Prueba", "tipo_persona": "FUNCIONARIO",
+        "conductor": "Conductor Prueba", "con_directivo": "CON", "confirmed_by": "C"})
+    assert r.status_code == 201, r.text
+    assert r.json()["status"] == "DENTRO" and r.json()["conductor"] == "CONDUCTOR PRUEBA"
+    bad = gate_client.post("/api/gate/porteria/entries", headers=porteria_h, json={
+        "category": "OFICIAL", "placa": "OFI002", "nombre": "D", "tipo_persona": "FUNCIONARIO", "confirmed_by": "C"})
+    assert bad.status_code == 422
+
+
+def test_gate_endpoints_need_gate_permission(gate_client, ocupacion_h):
+    assert gate_client.get("/api/gate/porteria/pending", headers=ocupacion_h).status_code == 403
+    assert gate_client.get("/api/gate/porteria/pending").status_code == 401
+
+
+def test_assigned_today_is_informative(gate_client, admin_h, monkeypatch):
+    from datetime import datetime, timezone
+    from app import gate
+    monkeypatch.setattr(gate, "now_utc", lambda: datetime(2027, 3, 3, 15, 0, tzinfo=timezone.utc))  # miércoles
+    r = gate_client.post("/api/periods", json={"year": 2027, "month": 3, "source": "template"}, headers=admin_h)
+    assert r.status_code == 201, r.text
+    slots = gate_client.get(f"/api/periods/{r.json()['id']}/slots", params={"category": "CARRO"}, headers=admin_h).json()
+    slot = next(s for s in slots if s["slot_number"] == 2)
+    assert gate_client.patch(f"/api/slots/{slot['id']}", json={"nombre": "Titular Prueba"},
+                             headers=admin_h).status_code == 200
+    e = _pending(gate_client, plaza=2, placa="ASG001")
+    p = _find_pending(gate_client, admin_h, e["id"])
+    assert "TITULAR PRUEBA" in (p["assigned_to"] or "").upper() and p["status"] == "PENDIENTE"
