@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, gateApi, type GateCatalog, type GateCategory, type GateEntry, type TipoPersona } from '../../api'
 import { Badge, Button, Card, Empty, Modal, Spinner, cx, inputCls, useToast } from '../../components/ui'
 import { previewPlate } from '../../lib'
-import { fmtBogota, GATE_CATEGORY_LABEL, needsPlate, todayBogota } from '../../ticket'
+import { fmtBogota, GATE_CATEGORY_LABEL, isVisibleCategory, needsPlate, todayBogota } from '../../ticket'
 import GateShell from './GateShell'
 
 const NAME_KEY = 'parq_porteria_nombre'
@@ -139,14 +139,15 @@ function InsideList({ inside, busy, onRelease }: { inside: GateEntry[] | null; b
   )
 }
 
-const DIRECT_TYPES: GateCategory[] = ['CARRO', 'MOTO', 'BICICLETA', 'PATINETA', 'OFICIAL']
+// Durante el piloto solo las categorías de PILOT_CATEGORIES (ticket.ts); las demás quedan archivadas.
+const DIRECT_TYPES = (['CARRO', 'MOTO', 'BICICLETA', 'PATINETA', 'OFICIAL'] as GateCategory[]).filter(isVisibleCategory)
 const PERSONAS: TipoPersona[] = ['FUNCIONARIO', 'CONTRATISTA', 'VISITANTE']
 const CON_DIRECTIVO = ['CON', 'SIN', 'UNP', 'PARTICULAR']
 
 function DirectEntry({ by, onNeedName, onDone }: { by: string; onNeedName: () => void; onDone: () => void }) {
   const toast = useToast()
   const [catalog, setCatalog] = useState<GateCatalog | null>(null)
-  const [f, setF] = useState({ category: 'CARRO' as GateCategory, plaza: '', placa: '', nombre: '', dependencia: '',
+  const [f, setF] = useState({ category: DIRECT_TYPES[0], plaza: '', placa: '', nombre: '', dependencia: '',
     tipo_persona: 'FUNCIONARIO' as TipoPersona, conductor: '', con_directivo: 'CON' })
   const [sending, setSending] = useState(false)
   const set = (k: keyof typeof f, v: string) => setF(x => ({ ...x, [k]: v }))
@@ -174,7 +175,7 @@ function DirectEntry({ by, onNeedName, onDone }: { by: string; onNeedName: () =>
   return (
     <Card className="p-4">
       <form onSubmit={submit} className="space-y-4">
-        <p className="text-sm text-gris">Para quien no tiene celular o para vehículos oficiales. Queda confirmado de una vez.</p>
+        <p className="text-sm text-gris">Para quien no tiene celular{DIRECT_TYPES.includes('OFICIAL') && ' o para vehículos oficiales'}. Queda confirmado de una vez.</p>
         <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
           {DIRECT_TYPES.map(c => (
             <button type="button" key={c} aria-pressed={f.category === c} onClick={() => setF(x => ({ ...x, category: c, plaza: '' }))}

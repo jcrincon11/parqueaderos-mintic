@@ -2,11 +2,13 @@ import { Download, RefreshCw, Search } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { gateApi, type GateEntry, type LiveBoard, type LivePlaza, type WeekReport } from '../../api'
 import { Button, Card, Empty, Modal, Spinner, cx, inputCls, useToast } from '../../components/ui'
-import { fmtBogota, GATE_CATEGORY_LABEL, todayBogota } from '../../ticket'
+import { fmtBogota, GATE_CATEGORY_LABEL, isVisibleCategory, todayBogota } from '../../ticket'
 import GateShell from './GateShell'
 
 const POLL_MS = 20000
-const ORDER = ['CARRO', 'MOTO', 'BICICLETA', 'PATINETA']
+// Durante el piloto solo se muestran las categorías de PILOT_CATEGORIES (ticket.ts); las demás quedan archivadas.
+const ORDER = (['CARRO', 'MOTO', 'BICICLETA', 'PATINETA'] as const).filter(isVisibleCategory)
+const SHOW_OFICIALES = isVisibleCategory('OFICIAL')
 const LABEL: Record<string, string> = { CARRO: 'Carros', MOTO: 'Motos', BICICLETA: 'Bicicletas', PATINETA: 'Patinetas' }
 const WEEKDAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
 
@@ -45,7 +47,7 @@ function Live() {
   }, [load])
 
   if (!board) return failed ? <Empty>No se pudo cargar el tablero. Se reintentará en unos segundos.</Empty> : <Spinner slowNotice />
-  const everyone = [...ORDER.flatMap(c => (board.plazas[c] ?? []).flatMap(p => p.occupants)), ...board.oficiales]
+  const everyone = [...ORDER.flatMap(c => (board.plazas[c] ?? []).flatMap(p => p.occupants)), ...(SHOW_OFICIALES ? board.oficiales : [])]
   const needle = q.trim().toUpperCase().replace(/[\s-]/g, '')
   const found = needle ? everyone.filter(e => [e.nombre, e.placa ?? ''].some(v => v.toUpperCase().replace(/[\s-]/g, '').includes(needle))) : []
 
@@ -110,7 +112,7 @@ function Live() {
         </section>
       ))}
 
-      <section className="mb-6">
+      {SHOW_OFICIALES && <section className="mb-6">
         <h2 className="mb-2 text-lg font-extrabold text-gov">Vehículos oficiales dentro ({board.oficiales.length})</h2>
         {board.oficiales.length === 0 ? <Empty>No hay vehículos oficiales dentro.</Empty> : (
           <Card className="overflow-x-auto">
@@ -123,7 +125,7 @@ function Live() {
             </table>
           </Card>
         )}
-      </section>
+      </section>}
 
       <Modal open={!!open} onClose={() => setOpen(null)} size="md" title={open ? `${LABEL[open.category]} · plaza ${open.p.plaza}` : ''}>
         {open && <ul className="space-y-3">{open.p.occupants.map(o => <OccupantRow key={o.id} e={o} />)}</ul>}

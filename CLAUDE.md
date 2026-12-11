@@ -15,6 +15,7 @@
 - Backend: `backend/app/gate.py` (reloj `now_utc`, catálogo físico, ocupación del día), `routers/gate.py` (`/api/gate/*`), `gate_export.py` (Excel semanal, Verdana 11). Pruebas: `backend/tests/test_gate.py`.
 - Frontend: `pages/gate/` (`Ingreso`, `Ticket`, `Porteria`, `Ocupacion`, `GateShell`), `src/ticket.ts`, `pages/admin/QrPorteria.tsx`.
 - Roles `porteria` / `ocupacion` sin permiso `read`: nunca darles acceso al panel. Sin hora de salida; pendientes no vencen.
+- Piloto solo con bicicletas (dic. 2026 – mar. 2027): `PILOT_CATEGORIES` en `frontend/src/ticket.ts` oculta (archiva) carro, moto, patineta y oficial en formulario, portería y tablero. No borrar esas categorías del backend; para reactivarlas, `PILOT_CATEGORIES = null`. El editor también ve el tablero (`occupancy`).
 - La planilla real de vigilancia (`30 DE NOVIEMBRE AL 4 DIC.xlsx`) tiene datos personales: está en `.gitignore`, nunca commitearla.
 
 ## Seguridad (el repositorio es PÚBLICO)

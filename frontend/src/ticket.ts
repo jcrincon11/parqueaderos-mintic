@@ -5,6 +5,14 @@ export const GATE_CATEGORY_LABEL: Record<GateCategory, string> = {
   CARRO: 'Carro', MOTO: 'Moto', BICICLETA: 'Bicicleta', PATINETA: 'Patineta eléctrica', OFICIAL: 'Vehículo oficial',
 }
 
+/**
+ * Piloto (dic. 2026 – mar. 2027): solo bicicletas. Las demás categorías quedan archivadas,
+ * no eliminadas: siguen en el backend, el catálogo y el Excel, solo se ocultan en pantalla.
+ * Para reactivarlas, deje PILOT_CATEGORIES en null.
+ */
+export const PILOT_CATEGORIES: GateCategory[] | null = ['BICICLETA']
+export const isVisibleCategory = (c: GateCategory) => !PILOT_CATEGORIES || PILOT_CATEGORIES.includes(c)
+
 const GOV = '#002552'
 const TIC = '#E8A045'
 const GRIS = '#585756'

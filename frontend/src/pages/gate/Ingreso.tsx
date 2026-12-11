@@ -5,15 +5,17 @@ import { ApiError, gateApi, type GateCatalog, type GateCategory, type TipoPerson
 import { BrandHeader, InstitutionalShell } from '../../components/brand'
 import { Button, Card, SlowServerNotice, Spinner, cx, inputCls } from '../../components/ui'
 import { previewPlate } from '../../lib'
-import { LAST_TICKET_KEY, lastTicketToday, needsPlate, todayBogota } from '../../ticket'
+import { isVisibleCategory, LAST_TICKET_KEY, lastTicketToday, needsPlate, todayBogota } from '../../ticket'
 
 
-const TYPES: { key: Exclude<GateCategory, 'OFICIAL'>; label: string; icon: LucideIcon }[] = [
+const ALL_TYPES: { key: Exclude<GateCategory, 'OFICIAL'>; label: string; icon: LucideIcon }[] = [
   { key: 'CARRO', label: 'Carro', icon: Car },
   { key: 'MOTO', label: 'Moto', icon: Motorbike },
   { key: 'BICICLETA', label: 'Bicicleta', icon: Bike },
   { key: 'PATINETA', label: 'Patineta', icon: Zap },
 ]
+// Categorías archivadas durante el piloto: ver PILOT_CATEGORIES en ticket.ts.
+const TYPES = ALL_TYPES.filter(t => isVisibleCategory(t.key))
 const PERSONAS: { key: TipoPersona; label: string }[] = [
   { key: 'FUNCIONARIO', label: 'Funcionario' }, { key: 'CONTRATISTA', label: 'Contratista' }, { key: 'VISITANTE', label: 'Visitante' },
 ]
@@ -22,7 +24,7 @@ export default function Ingreso() {
   const navigate = useNavigate()
   const [catalog, setCatalog] = useState<GateCatalog | null>(null)
   const [loadError, setLoadError] = useState('')
-  const [category, setCategory] = useState<Exclude<GateCategory, 'OFICIAL'> | null>(null)
+  const [category, setCategory] = useState<Exclude<GateCategory, 'OFICIAL'> | null>(TYPES.length === 1 ? TYPES[0].key : null)
   const [plaza, setPlaza] = useState('')
   const [placa, setPlaca] = useState('')
   const [nombre, setNombre] = useState('')
@@ -112,8 +114,8 @@ export default function Ingreso() {
             </label>
 
             <label className="block">
-              <span className="mb-1 block text-sm font-bold text-gov">Dependencia <span className="font-normal text-gris">(opcional)</span></span>
-              <input value={dependencia} onChange={e => setDependencia(e.target.value)} maxLength={120} className={cx(inputCls, 'py-2.5 text-base')} />
+              <span className="mb-1 block text-sm font-bold text-gov">Dependencia</span>
+              <input required value={dependencia} onChange={e => setDependencia(e.target.value)} maxLength={120} className={cx(inputCls, 'py-2.5 text-base')} />
             </label>
 
             <fieldset>
@@ -130,8 +132,8 @@ export default function Ingreso() {
             </fieldset>
 
             <label className="block">
-              <span className="mb-1 block text-sm font-bold text-gov">Cédula <span className="font-normal text-gris">(opcional)</span></span>
-              <input value={documento} onChange={e => setDocumento(e.target.value.replace(/\D/g, ''))} inputMode="numeric" maxLength={20}
+              <span className="mb-1 block text-sm font-bold text-gov">Cédula</span>
+              <input required value={documento} onChange={e => setDocumento(e.target.value.replace(/\D/g, ''))} inputMode="numeric" maxLength={20}
                 className={cx(inputCls, 'py-2.5 text-base')} />
             </label>
 
