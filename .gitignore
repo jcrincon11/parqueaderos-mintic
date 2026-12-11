@@ -9,3 +9,7 @@ scripts/dump.txt
 .env
 .antigravity/ 
 ~$*
+
+# Planillas reales de vigilancia (datos personales: nunca al repo público)
+/[0-9]*DE*.xlsx
+planillas/
