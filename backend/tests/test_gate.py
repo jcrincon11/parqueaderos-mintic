@@ -303,3 +303,22 @@ def test_week_export_layout(gate_client, porteria_h, ocupacion_h):
 def test_occupancy_needs_permission(gate_client, porteria_h):
     assert gate_client.get("/api/gate/occupancy/live", headers=porteria_h).status_code == 403
     assert gate_client.get("/api/gate/occupancy/live").status_code == 401
+
+
+# --- Revisión final ---------------------------------------------------------------
+def test_shared_wifi_rush_is_not_blocked(gate_client):
+    """Toda la entidad sale por una sola IP pública (NAT): 30 personas en 10 min no deben ver 429."""
+    body = {"category": "BICICLETA", "plaza": 7, "nombre": "Z", "tipo_persona": "FUNCIONARIO"}
+    h = {"X-Forwarded-For": "200.1.1.1"}
+    codes = {gate_client.post("/api/gate/entries", json=body, headers=h).status_code for _ in range(30)}
+    assert codes == {201}
+
+
+def test_new_roles_can_change_their_password(gate_client, admin_h):
+    r = gate_client.post("/api/users", json={"email": "porteria.clave@mintic.gov.co", "name": "Prueba clave",
+                                             "role": "porteria"}, headers=admin_h)
+    temp = r.json()["temp_password"]
+    h = login(gate_client, "porteria.clave@mintic.gov.co", temp)
+    r = gate_client.post("/api/auth/change-password", json={"current_password": temp, "new_password": "Porteria#2027"},
+                         headers=h)
+    assert r.status_code == 200 and r.json()["user"]["must_change_password"] is False

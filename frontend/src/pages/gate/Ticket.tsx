@@ -40,7 +40,7 @@ export default function Ticket() {
   useEffect(() => {
     if (!t || t.status === 'PENDIENTE' || t.status === 'RECHAZADO') return
     let cancelled = false
-    loadImage('/logo-tic-blanco.png').then(logo => drawTicket(t, logo)).then(c => {
+    loadImage('/logo-tic-blanco.png').catch(() => null).then(logo => drawTicket(t, logo)).then(c => {
       if (cancelled) return
       canvas.current = c
       setPreview(c.toDataURL('image/png'))

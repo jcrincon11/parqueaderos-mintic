@@ -23,8 +23,9 @@ from ..schemas import (
 )
 
 router = APIRouter(prefix="/api/gate", tags=["gate"])
-# Anti-spam del formulario público: máx. 10 registros cada 10 min por dispositivo (IP real tras el proxy)
-entry_limiter = RateLimiter(10, 10 * 60)
+# Anti-spam del formulario público: máx. 60 registros cada 10 min por IP real. Generoso porque en la
+# entidad muchas personas salen por la misma IP pública (wifi con NAT) en la hora pico de llegada.
+entry_limiter = RateLimiter(60, 10 * 60)
 PLATE_REQUIRED = ("CARRO", "MOTO")
 
 

@@ -15,6 +15,7 @@ import Slots from './pages/admin/Slots'
 import Users from './pages/admin/Users'
 import QrPorteria from './pages/admin/QrPorteria'
 import Ingreso from './pages/gate/Ingreso'
+import MiCuenta from './pages/gate/MiCuenta'
 import Ocupacion from './pages/gate/Ocupacion'
 import Porteria from './pages/gate/Porteria'
 import Ticket from './pages/gate/Ticket'
@@ -43,6 +44,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/ingreso/ticket/:code" element={<Ticket />} />
             <Route path="/porteria" element={<Porteria />} />
             <Route path="/ocupacion" element={<Ocupacion />} />
+            <Route path="/mi-cuenta" element={<MiCuenta />} />
             <Route path="*" element={<Navigate to="/admin" replace />} />
           </Routes>
         </BrowserRouter>

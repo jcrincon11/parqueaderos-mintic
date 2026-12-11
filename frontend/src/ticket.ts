@@ -28,7 +28,7 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
   })
 }
 
-export async function drawTicket(t: Ticket, logo: HTMLImageElement): Promise<HTMLCanvasElement> {
+export async function drawTicket(t: Ticket, logo: HTMLImageElement | null): Promise<HTMLCanvasElement> {
   await document.fonts?.ready
   const c = document.createElement('canvas')
   c.width = W; c.height = H
@@ -38,8 +38,9 @@ export async function drawTicket(t: Ticket, logo: HTMLImageElement): Promise<HTM
   // Franja institucional con el logotipo TIC blanco (sin otros textos de marca)
   g.fillStyle = GOV; g.fillRect(0, 0, W, 300)
   g.fillStyle = TIC; g.fillRect(0, 300, W, 14)
-  const lh = 220, lw = lh * (logo.width / logo.height)
-  g.drawImage(logo, 70, 40, lw, lh)
+  // Si el logo no cargó (conexión débil) el ticket se genera igual, sin él
+  const lh = 220, lw = logo ? lh * (logo.width / logo.height) : 0
+  if (logo) g.drawImage(logo, 70, 40, lw, lh)
   g.fillStyle = '#FFFFFF'; g.fillRect(70 + lw + 40, 70, 3, 160)
   g.textBaseline = 'alphabetic'
   g.font = font(800, 54); g.fillText('Ticket de parqueadero', 70 + lw + 80, 145)
