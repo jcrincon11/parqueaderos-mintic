@@ -1,4 +1,4 @@
-import { CalendarDays, CircleUserRound, History, KeyRound, LayoutDashboard, Link2, ListChecks, LogOut, MonitorCheck, QrCode, Users, X } from 'lucide-react'
+import { CalendarDays, CircleUserRound, History, KeyRound, ClipboardPen, DoorOpen, LayoutDashboard, Link2, ListChecks, LogOut, MonitorCheck, QrCode, Users, X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { adminApi, ROLE_LABELS, type Me, type MacroArea, type Period, type Permission } from '../../api'
@@ -26,6 +26,8 @@ const NAV: { to: string; end?: boolean; label: string; icon: typeof LayoutDashbo
   { to: '/admin/auditoria', label: 'Auditoría', icon: History, perm: 'audit' },
   { to: '/admin/usuarios', label: 'Usuarios', icon: Users, perm: 'critical' },
   { to: '/ocupacion', label: 'Ocupación en vivo', icon: MonitorCheck, perm: 'occupancy' },
+  { to: '/porteria', label: 'Portería', icon: DoorOpen, perm: 'gate' },
+  { to: '/ingreso', label: 'Formulario de ingreso', icon: ClipboardPen, perm: 'gate' },
   { to: '/admin/qr', label: 'QR de portería', icon: QrCode, perm: 'gate' },
   { to: '/admin/cuenta', label: 'Mi cuenta', icon: CircleUserRound, perm: 'read' },
 ]

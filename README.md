@@ -55,7 +55,7 @@ cd backend && python -m pytest -q
 | Rol | Acceso |
 |---|---|
 | `admin` | Todo: cupos, periodos (incluido eliminarlos), enlaces, auditoría, exportación y **gestión de usuarios** |
-| `editor` | Ve y edita cupos, crea/abre/cierra/activa periodos, enlaces y auditoría. Sin usuarios ni eliminación de periodos |
+| `editor` | Ve y edita cupos, crea/abre/cierra/activa periodos, enlaces, auditoría y tablero de ocupación en vivo. Sin usuarios ni eliminación de periodos |
 | `consulta` | Solo lectura: cupos, vehículos, funcionarios, placas, ocupación, duplicados y exportación Excel |
 | `porteria` | Cuenta compartida del celador: solo `/porteria` (confirmar ingresos, rechazar, liberar plazas, registrar oficiales). Sin acceso al panel |
 | `ocupacion` | Áreas interesadas: solo `/ocupacion` (tablero en vivo y Excel semanal). Sin acceso al panel |

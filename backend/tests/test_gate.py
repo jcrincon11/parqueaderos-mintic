@@ -322,3 +322,11 @@ def test_new_roles_can_change_their_password(gate_client, admin_h):
     r = gate_client.post("/api/auth/change-password", json={"current_password": temp, "new_password": "Porteria#2027"},
                          headers=h)
     assert r.status_code == 200 and r.json()["user"]["must_change_password"] is False
+
+
+def test_editor_sees_occupancy_board_but_not_porteria(gate_client, admin_h):
+    editor_h = make_user(gate_client, admin_h, "editor.tablero@mintic.gov.co", "editor")
+    perms = gate_client.get("/api/auth/me", headers=editor_h).json()["permissions"]
+    assert "occupancy" in perms and "gate" not in perms
+    assert gate_client.get("/api/gate/occupancy/live", headers=editor_h).status_code == 200
+    assert gate_client.get("/api/gate/porteria/pending", headers=editor_h).status_code == 403

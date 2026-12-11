@@ -7,7 +7,7 @@ import { fmtDate } from '../../lib'
 
 const ROLES: { key: Role; desc: string }[] = [
   { key: 'admin', desc: 'Acceso total, incluida la gestión de usuarios y eliminación de periodos.' },
-  { key: 'editor', desc: 'Ve y edita cupos, periodos y enlaces. Sin gestión de usuarios.' },
+  { key: 'editor', desc: 'Ve y edita cupos, periodos y enlaces, y ve el tablero de ocupación. Sin gestión de usuarios.' },
   { key: 'consulta', desc: 'Solo lectura: cupos, vehículos, funcionarios, placas y reportes.' },
   { key: 'porteria', desc: 'Cuenta del celador: confirma ingresos y libera plazas. No ve el panel de asignación.' },
   { key: 'ocupacion', desc: 'Áreas interesadas: tablero de ocupación en vivo y reporte semanal. No ve nada más.' },
