@@ -11,6 +11,12 @@
 - Frontend: Vercel `https://parqueaderos-mintic.vercel.app`, desde `frontend/`.
 - `git push origin main` despliega ambos automáticamente.
 
+## Control de ingreso por QR
+- Backend: `backend/app/gate.py` (reloj `now_utc`, catálogo físico, ocupación del día), `routers/gate.py` (`/api/gate/*`), `gate_export.py` (Excel semanal, Verdana 11). Pruebas: `backend/tests/test_gate.py`.
+- Frontend: `pages/gate/` (`Ingreso`, `Ticket`, `Porteria`, `Ocupacion`, `GateShell`), `src/ticket.ts`, `pages/admin/QrPorteria.tsx`.
+- Roles `porteria` / `ocupacion` sin permiso `read`: nunca darles acceso al panel. Sin hora de salida; pendientes no vencen.
+- La planilla real de vigilancia (`30 DE NOVIEMBRE AL 4 DIC.xlsx`) tiene datos personales: está en `.gitignore`, nunca commitearla.
+
 ## Seguridad (el repositorio es PÚBLICO)
 - NUNCA escribir contraseñas reales, el valor de `JWT_SECRET`, `DATABASE_URL`, credenciales SMTP, tokens ni datos personales sensibles de funcionarios en código, pruebas, este archivo o commits. Solo variables de entorno y datos ficticios en pruebas.
 - Antes de cada commit: revisar `git status` (p. ej. `~$*.xlsx` de Excel abierto) y el diff en busca de secretos.

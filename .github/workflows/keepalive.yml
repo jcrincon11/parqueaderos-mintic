@@ -1,0 +1,20 @@
+# Mantiene despierto el backend gratuito de Render en horario de portería
+# (6:00 a. m. – 8:00 p. m. hora Colombia, lunes a sábado; cron en UTC = Colombia + 5 h).
+# Requiere la variable de repositorio API_URL (Settings → Secrets and variables → Actions → Variables).
+name: keepalive
+on:
+  schedule:
+    - cron: "*/10 11-23 * * 1-6"
+    - cron: "*/10 0 * * 0,2-6"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping /api/health
+        env:
+          API_URL: ${{ vars.API_URL }}
+        run: |
+          if [ -z "$API_URL" ]; then echo "Falta la variable API_URL"; exit 0; fi
+          curl -fsS --max-time 90 "$API_URL/api/health"

@@ -57,11 +57,22 @@ cd backend && python -m pytest -q
 | `admin` | Todo: cupos, periodos (incluido eliminarlos), enlaces, auditoría, exportación y **gestión de usuarios** |
 | `editor` | Ve y edita cupos, crea/abre/cierra/activa periodos, enlaces y auditoría. Sin usuarios ni eliminación de periodos |
 | `consulta` | Solo lectura: cupos, vehículos, funcionarios, placas, ocupación, duplicados y exportación Excel |
+| `porteria` | Cuenta compartida del celador: solo `/porteria` (confirmar ingresos, rechazar, liberar plazas, registrar oficiales). Sin acceso al panel |
+| `ocupacion` | Áreas interesadas: solo `/ocupacion` (tablero en vivo y Excel semanal). Sin acceso al panel |
 | `enlace_dependencia` | No es un usuario: el enlace tokenizado `/registro/<código>` de cada macro-área permite diligenciar solo sus plazas |
 
 Los usuarios se crean en **Usuarios** (solo admin): el sistema genera una **contraseña temporal** (primera palabra del nombre o del correo + carácter especial + 4 dígitos aleatorios, p. ej. `Nombre#1234`), la muestra una sola vez para copiarla y, si SMTP está configurado, la envía en el correo de bienvenida. La persona ingresa de inmediato y verá un aviso recomendando cambiarla en **Mi cuenta** (`must_change_password`). Para restablecer el acceso, el admin elige *Clave temporal* (nueva contraseña temporal, cierra sesiones) o *Enlace* (enlace de un solo uso `/activar/<token>` para que la persona cree su contraseña). Cualquier usuario puede editar su nombre en **Mi cuenta** (`PATCH /api/auth/me`); el admin puede editar el de todos, incluido el suyo. Política: mínimo 8 caracteres, una mayúscula, un número y un carácter especial. Contraseñas con bcrypt; sesiones JWT HS256 que se invalidan al cambiar clave, rol o estado.
 
 **¿Olvidó su contraseña?** En el login, la persona pide un enlace (`POST /api/auth/forgot-password`). La respuesta es siempre la misma exista o no el correo (no revela cuentas), el enlace es de un solo uso (se anula al usarse, al pedir otro o al cambiar la contraseña), y hay límite de 3 solicitudes cada 15 min por IP y por correo. Requiere correo configurado (`BREVO_API_KEY` o SMTP); sin él solo queda una advertencia en el log.
+
+## Control de ingreso diario por QR
+- **`/ingreso`** (público, QR impreso desde *Panel → QR de portería*): la persona digita tipo de vehículo, la plaza que le asignó el celador, placa, nombre y tipo de persona. Queda `PENDIENTE`; la hora es la del servidor al enviar.
+- **`/porteria`** (rol `porteria`): alerta de pendientes (nunca vencen), confirmar / rechazar con el nombre de quien confirma, «Liberar plaza» cuando el vehículo sale y registro directo (incluye vehículos oficiales con conductor y «con directivo»). Avisos de plaza ocupada, placa repetida y titular de la asignación mensual (solo informativo).
+- **`/ingreso/ticket/<código>`**: la persona espera la confirmación y descarga su ticket en PNG o PDF.
+- **`/ocupacion`** (rol `ocupacion`): libres/ocupadas por categoría y quién está en cada plaza (refresco cada 20 s); Excel semanal con una hoja por día en el formato de la planilla de vigilancia más hora de registro y quién confirmó, y hoja *BICICLETAS (SEMANA)*.
+- No hay hora de salida. Lo que siga dentro a medianoche (hora Colombia) deja de contar como ocupado.
+- Plazas: planta física fija de `layout.py` (dobles de carro = 2 lugares). Tabla `gate_entries` (se crea sola con `create_all`).
+- `.github/workflows/keepalive.yml` hace ping a `/api/health` cada 10 min de 6 a. m. a 8 p. m.; requiere la variable de repositorio `API_URL`.
 
 ## Reglas clave
 - Cada cupo guarda su coordenada inmutable `sheet_name` + `excel_row` (+ `slot_index` 1/2 en las 15 plazas dobles de carro).
