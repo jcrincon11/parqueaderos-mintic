@@ -6,6 +6,9 @@ Matriz de permisos:
   audit   → admin, editor             (bitácora de cambios)
   links   → admin, editor             (ver/regenerar códigos de los enlaces por área)
   critical→ admin                     (eliminar periodos, gestión de usuarios y roles)
+  gate    → admin, porteria           (control de ingreso: confirmar, rechazar, liberar plazas)
+  occupancy→ admin, ocupacion         (tablero de ocupación en vivo y reporte semanal)
+Los roles porteria y ocupacion no tienen `read`: no ven nada del panel de asignación mensual.
 """
 from datetime import datetime, timedelta, timezone
 
@@ -24,6 +27,8 @@ PERMISSIONS = {
     "audit": {"admin", "editor"},
     "links": {"admin", "editor"},
     "critical": {"admin"},
+    "gate": {"admin", "porteria"},
+    "occupancy": {"admin", "ocupacion"},
 }
 
 

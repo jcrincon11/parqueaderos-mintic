@@ -9,8 +9,9 @@ import jwt
 
 from .config import JWT_HOURS, JWT_SECRET
 
-ROLES = ("admin", "editor", "consulta")
-ROLE_LABELS = {"admin": "Administrador", "editor": "Editor / Coordinador", "consulta": "Consulta (solo lectura)"}
+ROLES = ("admin", "editor", "consulta", "porteria", "ocupacion")
+ROLE_LABELS = {"admin": "Administrador", "editor": "Editor / Coordinador", "consulta": "Consulta (solo lectura)",
+               "porteria": "Portería (celador)", "ocupacion": "Ocupación (solo tablero)"}
 JWT_ALG = "HS256"
 
 # --- Política de contraseñas -------------------------------------------------

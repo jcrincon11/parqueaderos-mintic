@@ -219,13 +219,13 @@ class ChangePasswordIn(BaseModel):
 class UserCreate(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     name: str | None = Field(default=None, max_length=160)
-    role: str = Field(pattern="^(admin|editor|consulta)$")
+    role: str = Field(pattern="^(admin|editor|consulta|porteria|ocupacion)$")
 
 
 class UserPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str | None = Field(default=None, max_length=160)
-    role: str | None = Field(default=None, pattern="^(admin|editor|consulta)$")
+    role: str | None = Field(default=None, pattern="^(admin|editor|consulta|porteria|ocupacion)$")
     is_active: bool | None = None
 
 
