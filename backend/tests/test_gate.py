@@ -78,3 +78,20 @@ def test_new_roles_cannot_use_existing_panel(gate_client, porteria_h, ocupacion_
 def test_admin_gets_gate_and_occupancy(gate_client, admin_h):
     perms = gate_client.get("/api/auth/me", headers=admin_h).json()["permissions"]
     assert "gate" in perms and "occupancy" in perms
+
+
+# --- Task 2: catálogo físico y fecha Colombia ----------------------------------
+def test_catalog_matches_physical_lot():
+    from app import gate
+    c = gate.catalog()
+    assert set(c) == {"CARRO", "MOTO", "BICICLETA", "PATINETA"}
+    assert 56 not in c["CARRO"] and 79 in c["CARRO"]
+    assert c["CARRO"][53] == 2 and c["CARRO"][1] == 1
+    assert max(c["MOTO"]) == 54 and max(c["BICICLETA"]) == 38
+
+
+def test_work_date_uses_colombia_time():
+    from datetime import datetime, timezone
+    from app import gate
+    late = datetime(2026, 12, 9, 4, 30, tzinfo=timezone.utc)   # 11:30 p. m. del 8 en Bogotá
+    assert gate.to_work_date(late).isoformat() == "2026-12-08"

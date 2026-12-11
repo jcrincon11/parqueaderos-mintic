@@ -1,5 +1,5 @@
 """Portal sin login: el código del enlace identifica la Macro-Área."""
-from datetime import timedelta, timezone
+from datetime import timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy import select
@@ -9,6 +9,7 @@ from .. import mailer
 from .. import services as svc
 from ..auth import RateLimiter
 from ..db import get_db
+from ..gate import BOGOTA   # Colombia no tiene horario de verano
 from ..models import AreaSubmission, MacroArea, ParkingSlot, Period, User
 from ..normalize import extract_plates, normalize_plate_input
 from ..schemas import (
@@ -16,7 +17,6 @@ from ..schemas import (
 )
 
 router = APIRouter(prefix="/api/portal", tags=["portal"])
-BOGOTA = timezone(timedelta(hours=-5), "COT")   # Colombia no tiene horario de verano
 # Evita que un enlace dispare decenas de correos: máx. 5 envíos cada 10 min por área
 submit_limiter = RateLimiter(5, 10 * 60)
 

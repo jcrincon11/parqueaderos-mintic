@@ -1,7 +1,7 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import (
-    Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Index,
+    Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Index,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -135,3 +135,34 @@ class AreaSubmission(Base):
 
     macro_area: Mapped[MacroArea] = relationship()
     __table_args__ = (UniqueConstraint("period_id", "macro_area_id", name="uq_submission_area"),)
+
+
+class GateEntry(Base):
+    """Un ingreso al parqueadero registrado por QR (o por la portería). El id es el folio del ticket.
+
+    Estados: PENDIENTE (espera confirmación del celador; nunca vence) · DENTRO · LIBERADO · RECHAZADO.
+    No se registra hora de salida: `released_at` es solo bitácora interna y no sale en reportes.
+    """
+    __tablename__ = "gate_entries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    category: Mapped[str] = mapped_column(String(20))              # CARRO|MOTO|BICICLETA|PATINETA|OFICIAL
+    plaza: Mapped[int | None] = mapped_column(Integer)
+    placa: Mapped[str | None] = mapped_column(String(60))
+    plate_norm: Mapped[str | None] = mapped_column(String(120), index=True)
+    nombre: Mapped[str] = mapped_column(String(120))
+    documento: Mapped[str | None] = mapped_column(String(20))      # opcional; nunca se expone públicamente
+    dependencia: Mapped[str | None] = mapped_column(String(120))
+    tipo_persona: Mapped[str] = mapped_column(String(20))          # FUNCIONARIO|CONTRATISTA|VISITANTE
+    conductor: Mapped[str | None] = mapped_column(String(120))     # solo OFICIAL
+    con_directivo: Mapped[str | None] = mapped_column(String(20))  # solo OFICIAL: CON|SIN|UNP|PARTICULAR
+    status: Mapped[str] = mapped_column(String(20), default="PENDIENTE", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    entry_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))   # hora del servidor al registrar
+    entry_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    entry_confirmed_by: Mapped[str | None] = mapped_column(String(80))
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ticket_code: Mapped[str] = mapped_column(String(16), unique=True, index=True)
+    work_date: Mapped[date] = mapped_column(Date, index=True)              # día Colombia del registro
+    ip: Mapped[str | None] = mapped_column(String(64))
+
+    __table_args__ = (Index("ix_gate_day_status", "work_date", "status"),)
