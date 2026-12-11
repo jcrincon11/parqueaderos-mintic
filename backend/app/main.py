@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .auth import seed_users
 from .config import CORS_ORIGIN_REGEX, CORS_ORIGINS, IS_SQLITE, log
 from .db import Base, SessionLocal, engine, run_migrations
-from .routers import admin, auth, portal, users
+from .routers import admin, auth, gate, portal, users
 from .services import seed_macro_areas
 
 
@@ -31,6 +31,7 @@ app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(admin.router)
 app.include_router(portal.router)
+app.include_router(gate.router)
 
 
 @app.get("/api/health")

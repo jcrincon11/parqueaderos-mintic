@@ -95,3 +95,54 @@ def test_work_date_uses_colombia_time():
     from app import gate
     late = datetime(2026, 12, 9, 4, 30, tzinfo=timezone.utc)   # 11:30 p. m. del 8 en Bogotá
     assert gate.to_work_date(late).isoformat() == "2026-12-08"
+
+
+# --- Task 3: registro público y ticket ----------------------------------------
+@pytest.fixture(autouse=True)
+def _reset_entry_limiter():
+    from app.routers import gate as gate_router
+    gate_router.entry_limiter.reset()
+
+
+def test_public_entry_creates_pending_ticket(gate_client):
+    r = gate_client.post("/api/gate/entries", json={"category": "CARRO", "plaza": 2, "placa": " abc-123 ",
+                                                    "nombre": "ana prueba", "tipo_persona": "FUNCIONARIO",
+                                                    "documento": "1000000001"})
+    assert r.status_code == 201, r.text
+    t = r.json()
+    assert t["status"] == "PENDIENTE" and t["placa"] == "ABC123" and t["nombre"] == "ANA PRUEBA"
+    assert len(t["ticket_code"]) >= 10 and "documento" not in t
+    assert gate_client.get(f"/api/gate/entries/by-ticket/{t['ticket_code']}").json()["id"] == t["id"]
+
+
+def test_catalog_endpoint(gate_client):
+    c = gate_client.get("/api/gate/catalog").json()
+    assert 79 in c["categories"]["CARRO"] and "OFICIAL" not in c["categories"]
+    assert c["capacity"]["CARRO"]["53"] == 2
+
+
+def test_unknown_ticket_is_404(gate_client):
+    r = gate_client.get("/api/gate/entries/by-ticket/nope")
+    assert r.status_code == 404 and r.json()["detail"] == "Ticket no encontrado"
+
+
+def test_entry_validation(gate_client):
+    base = {"nombre": "X", "tipo_persona": "CONTRATISTA"}
+    no_plate = gate_client.post("/api/gate/entries", json={**base, "category": "CARRO", "plaza": 2})
+    assert no_plate.status_code == 422 and "placa" in no_plate.json()["detail"].lower()
+    bad_plaza = gate_client.post("/api/gate/entries", json={**base, "category": "CARRO", "plaza": 60, "placa": "AAA111"})
+    assert bad_plaza.status_code == 422 and bad_plaza.json()["detail"] == "La plaza 60 no existe para CARRO"
+    assert gate_client.post("/api/gate/entries",
+                            json={**base, "category": "OFICIAL", "plaza": 1, "placa": "AAA111"}).status_code == 422
+    assert gate_client.post("/api/gate/entries", json={**base, "category": "BICICLETA", "plaza": 3}).status_code == 201
+
+
+def test_rate_limit_is_per_forwarded_ip(gate_client, monkeypatch):
+    from app.auth import RateLimiter
+    from app.routers import gate as gate_router
+    monkeypatch.setattr(gate_router, "entry_limiter", RateLimiter(2, 600))
+    body = {"category": "BICICLETA", "plaza": 4, "nombre": "Y", "tipo_persona": "FUNCIONARIO"}
+    h1, h2 = {"X-Forwarded-For": "10.0.0.1"}, {"X-Forwarded-For": "10.0.0.2"}
+    codes = [gate_client.post("/api/gate/entries", json=body, headers=h1).status_code for _ in range(3)]
+    assert codes == [201, 201, 429]
+    assert gate_client.post("/api/gate/entries", json=body, headers=h2).status_code == 201

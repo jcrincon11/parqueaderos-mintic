@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -242,3 +242,43 @@ class InviteResult(BaseModel):
     email_sent: bool
     smtp_configured: bool
     expires_at: datetime | None = None
+
+
+# --- Control de ingreso por QR (portería / ocupación) ------------------------
+class GateEntryIn(BaseModel):
+    category: str
+    plaza: int | None = None
+    placa: str | None = Field(default=None, max_length=60)
+    nombre: str = Field(min_length=1, max_length=120)
+    documento: str | None = Field(default=None, max_length=20)
+    dependencia: str | None = Field(default=None, max_length=120)
+    tipo_persona: str
+
+
+class GateEntryOut(ORM):
+    """Nunca incluye `documento`."""
+    id: int
+    category: str
+    plaza: int | None
+    placa: str | None
+    nombre: str
+    dependencia: str | None
+    tipo_persona: str
+    conductor: str | None
+    con_directivo: str | None
+    status: str
+    entry_at: datetime
+    entry_confirmed_at: datetime | None
+    entry_confirmed_by: str | None
+    work_date: date
+    warnings: list[str] = []
+    assigned_to: str | None = None
+
+
+class TicketOut(GateEntryOut):
+    ticket_code: str
+
+
+class CatalogOut(BaseModel):
+    categories: dict[str, list[int]]
+    capacity: dict[str, dict[int, int]]
