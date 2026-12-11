@@ -240,3 +240,64 @@ def test_assigned_today_is_informative(gate_client, admin_h, monkeypatch):
     e = _pending(gate_client, plaza=2, placa="ASG001")
     p = _find_pending(gate_client, admin_h, e["id"])
     assert "TITULAR PRUEBA" in (p["assigned_to"] or "").upper() and p["status"] == "PENDIENTE"
+
+
+# --- Task 5: ocupación en vivo y semana -------------------------------------------
+def test_live_counts(gate_client, porteria_h, ocupacion_h):
+    from app import gate
+    e = _pending(gate_client, plaza=20, placa="LIV001")
+    _confirm(gate_client, porteria_h, e["id"])
+    live = gate_client.get("/api/gate/occupancy/live", headers=ocupacion_h).json()
+    carro = next(s for s in live["summary"] if s["category"] == "CARRO")
+    assert carro["total"] == sum(gate.catalog()["CARRO"].values())
+    assert carro["occupied"] >= 1 and carro["occupied"] + carro["free"] == carro["total"]
+    p20 = next(p for p in live["plazas"]["CARRO"] if p["plaza"] == 20)
+    assert any(o["placa"] == "LIV001" for o in p20["occupants"])
+    assert all("documento" not in o for p in live["plazas"]["CARRO"] for o in p["occupants"])
+    assert all(s["category"] != "OFICIAL" for s in live["summary"])
+
+
+def test_yesterday_pending_confirmed_today_not_occupied(gate_client, porteria_h, ocupacion_h, monkeypatch):
+    from datetime import datetime, timezone
+    from app import gate
+    monkeypatch.setattr(gate, "now_utc", lambda: datetime(2027, 5, 4, 22, 0, tzinfo=timezone.utc))   # martes
+    e = _pending(gate_client, plaza=21, placa="AYE001")
+    monkeypatch.setattr(gate, "now_utc", lambda: datetime(2027, 5, 5, 13, 0, tzinfo=timezone.utc))   # miércoles
+    assert _confirm(gate_client, porteria_h, e["id"]).status_code == 200
+    live = gate_client.get("/api/gate/occupancy/live", headers=ocupacion_h).json()
+    assert all(o["id"] != e["id"] for p in live["plazas"]["CARRO"] for o in p["occupants"])
+    week = gate_client.get("/api/gate/occupancy/week", params={"start": "2027-05-05"}, headers=ocupacion_h).json()
+    assert week["start"] == "2027-05-03"
+    days = {d["date"]: [x["id"] for x in d["entries"]] for d in week["days"]}
+    assert list(days) == ["2027-05-03", "2027-05-04", "2027-05-05", "2027-05-06", "2027-05-07"]
+    assert e["id"] in days["2027-05-04"]
+
+
+def test_week_export_layout(gate_client, porteria_h, ocupacion_h):
+    from datetime import timedelta
+    from io import BytesIO
+    import openpyxl
+    from app import gate
+    b = _pending(gate_client, category="BICICLETA", plaza=6, placa=None, nombre="Ciclista Prueba")
+    _confirm(gate_client, porteria_h, b["id"])
+    today = gate.today_bogota()
+    monday = today - timedelta(days=today.weekday())
+    r = gate_client.get("/api/gate/occupancy/week/export", params={"start": monday.isoformat()}, headers=ocupacion_h)
+    assert r.status_code == 200
+    assert f'ingresos_semana_{monday.isoformat()}.xlsx' in r.headers["content-disposition"]
+    wb = openpyxl.load_workbook(BytesIO(r.content))
+    assert wb.sheetnames[-1] == "BICICLETAS (SEMANA)"
+    ws = wb[wb.sheetnames[0]]
+    assert [ws.cell(3, c).value for c in range(1, 6)] == ["# PARQUEADERO", "PLACA", "NOMBRE", "HORA REGISTRO", "CONFIRMÓ"]
+    assert [ws.cell(3, c).value for c in range(7, 12)] == ["PLACA", "CONDUCTOR", "INGRESA CON DIRECTIVO",
+                                                          "HORA REGISTRO", "CONFIRMÓ"]
+    assert ws["A4"].value == "VEHICULOS"
+    bici = wb["BICICLETAS (SEMANA)"]
+    assert [bici.cell(1, c).value for c in range(1, 9)] == ["NOMBRE", "DEPENDENCIA", "L", "M", "X", "J", "V", "TOTAL DÍAS"]
+    names = [bici.cell(r_, 1).value for r_ in range(2, bici.max_row + 1)]
+    assert "CICLISTA PRUEBA" in names
+
+
+def test_occupancy_needs_permission(gate_client, porteria_h):
+    assert gate_client.get("/api/gate/occupancy/live", headers=porteria_h).status_code == 403
+    assert gate_client.get("/api/gate/occupancy/live").status_code == 401

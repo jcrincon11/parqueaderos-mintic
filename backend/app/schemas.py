@@ -298,3 +298,33 @@ class PorteriaEntryIn(GateEntryIn):
     conductor: str | None = Field(default=None, max_length=120)
     con_directivo: str | None = Field(default=None, max_length=20)
     confirmed_by: str = Field(min_length=1, max_length=80)
+
+
+class LiveCategory(BaseModel):
+    category: str
+    total: int
+    occupied: int
+    free: int
+
+
+class LivePlaza(BaseModel):
+    plaza: int
+    capacity: int
+    occupants: list[GateEntryOut]
+
+
+class LiveOut(BaseModel):
+    as_of: datetime
+    summary: list[LiveCategory]
+    plazas: dict[str, list[LivePlaza]]
+    oficiales: list[GateEntryOut]
+
+
+class WeekDay(BaseModel):
+    date: date
+    entries: list[GateEntryOut]
+
+
+class WeekOut(BaseModel):
+    start: date
+    days: list[WeekDay]

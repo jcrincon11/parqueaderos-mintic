@@ -3,7 +3,10 @@
 - Público (sin login): catálogo de plazas, registro de ingreso desde el QR y consulta del propio ticket.
 - Portería (permiso `gate`) y ocupación (permiso `occupancy`): ver sus secciones más abajo.
 """
+from datetime import date, timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -11,9 +14,13 @@ from .. import gate
 from .. import services as svc
 from ..auth import RateLimiter, client_ip, require
 from ..db import get_db
+from ..gate_export import export_week
 from ..models import GateEntry, User
 from ..normalize import clean_text, extract_plates, normalize_plate_input
-from ..schemas import CatalogOut, ConfirmIn, GateEntryIn, GateEntryOut, PorteriaEntryIn, TicketOut
+from ..schemas import (
+    CatalogOut, ConfirmIn, GateEntryIn, GateEntryOut, LiveCategory, LiveOut, LivePlaza, PorteriaEntryIn, TicketOut,
+    WeekDay, WeekOut,
+)
 
 router = APIRouter(prefix="/api/gate", tags=["gate"])
 # Anti-spam del formulario público: máx. 10 registros cada 10 min por dispositivo (IP real tras el proxy)
@@ -172,3 +179,55 @@ def porteria_reject(entry_id: int, body: ConfirmIn, request: Request, db: Sessio
 def porteria_release(entry_id: int, body: ConfirmIn, request: Request, db: Session = Depends(get_db),
                      user: User = Depends(can_gate)):
     return _transition(db, entry_id, "DENTRO", "LIBERADO", body, user, request, "gate_release")
+
+
+# --- Ocupación (permiso occupancy) ---------------------------------------------------
+can_occupancy = require("occupancy")
+REPORTED = ("DENTRO", "LIBERADO")   # lo confirmado; ni pendientes ni rechazados
+
+
+@router.get("/occupancy/live", response_model=LiveOut)
+def occupancy_live(db: Session = Depends(get_db), user: User = Depends(can_occupancy)):
+    inside = gate.occupied_today(db)
+    summary, plazas = [], {}
+    for category, caps in gate.catalog().items():
+        here = [e for e in inside if e.category == category]
+        total = sum(caps.values())
+        occupied = sum(min(caps[n], sum(1 for e in here if e.plaza == n)) for n in caps)
+        summary.append(LiveCategory(category=category, total=total, occupied=occupied, free=total - occupied))
+        plazas[category] = [LivePlaza(plaza=n, capacity=c,
+                                      occupants=[entry_out(db, e) for e in here if e.plaza == n])
+                            for n, c in sorted(caps.items())]
+    oficiales = [entry_out(db, e) for e in inside if e.category == "OFICIAL"]
+    return LiveOut(as_of=gate.now_utc(), summary=summary, plazas=plazas, oficiales=oficiales)
+
+
+def _week(db: Session, start: date | None) -> tuple[date, list[tuple[date, list[GateEntry]]]]:
+    start = start or gate.today_bogota()
+    monday = start - timedelta(days=start.weekday())
+    sunday = monday + timedelta(days=6)
+    rows = db.scalars(select(GateEntry).where(GateEntry.work_date >= monday, GateEntry.work_date <= sunday,
+                                              GateEntry.status.in_(REPORTED))
+                      .order_by(GateEntry.entry_at)).all()
+    days = []
+    for i in range(7):
+        d = monday + timedelta(days=i)
+        entries = [e for e in rows if e.work_date == d]
+        if i < 5 or entries:
+            days.append((d, entries))
+    return monday, days
+
+
+@router.get("/occupancy/week", response_model=WeekOut)
+def occupancy_week(start: date | None = None, db: Session = Depends(get_db), user: User = Depends(can_occupancy)):
+    monday, days = _week(db, start)
+    return WeekOut(start=monday, days=[WeekDay(date=d, entries=[entry_out(db, e) for e in es]) for d, es in days])
+
+
+@router.get("/occupancy/week/export")
+def occupancy_week_export(start: date | None = None, db: Session = Depends(get_db),
+                          user: User = Depends(can_occupancy)):
+    monday, days = _week(db, start)
+    return StreamingResponse(
+        export_week(days), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="ingresos_semana_{monday.isoformat()}.xlsx"'})
