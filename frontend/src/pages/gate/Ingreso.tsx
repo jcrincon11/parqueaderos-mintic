@@ -5,17 +5,8 @@ import { ApiError, gateApi, type GateCatalog, type GateCategory, type TipoPerson
 import { BrandHeader, InstitutionalShell } from '../../components/brand'
 import { Button, Card, SlowServerNotice, Spinner, cx, inputCls } from '../../components/ui'
 import { previewPlate } from '../../lib'
+import { LAST_TICKET_KEY, lastTicketToday, needsPlate, todayBogota } from '../../ticket'
 
-export const LAST_TICKET_KEY = 'parq_last_ticket'
-
-/** Último ticket guardado en este celular, solo si es de hoy (hora Colombia). */
-export function lastTicketToday(): string | null {
-  try {
-    const v = JSON.parse(localStorage.getItem(LAST_TICKET_KEY) ?? 'null') as { code: string; day: string } | null
-    return v && v.day === todayBogota() ? v.code : null
-  } catch { return null }
-}
-export const todayBogota = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' })
 
 const TYPES: { key: Exclude<GateCategory, 'OFICIAL'>; label: string; icon: LucideIcon }[] = [
   { key: 'CARRO', label: 'Carro', icon: Car },
@@ -26,7 +17,6 @@ const TYPES: { key: Exclude<GateCategory, 'OFICIAL'>; label: string; icon: Lucid
 const PERSONAS: { key: TipoPersona; label: string }[] = [
   { key: 'FUNCIONARIO', label: 'Funcionario' }, { key: 'CONTRATISTA', label: 'Contratista' }, { key: 'VISITANTE', label: 'Visitante' },
 ]
-export const needsPlate = (c: GateCategory) => c === 'CARRO' || c === 'MOTO' || c === 'OFICIAL'
 
 export default function Ingreso() {
   const navigate = useNavigate()

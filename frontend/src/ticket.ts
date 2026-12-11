@@ -122,3 +122,15 @@ export function downloadPdf(canvas: HTMLCanvasElement, filename: string) {
   push(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`)
   save(new Blob(chunks as BlobPart[], { type: 'application/pdf' }), filename)
 }
+
+export const LAST_TICKET_KEY = 'parq_last_ticket'
+/** Fecha de hoy en Colombia, AAAA-MM-DD. */
+export const todayBogota = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' })
+/** Último ticket guardado en este celular, solo si es de hoy (hora Colombia). */
+export function lastTicketToday(): string | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(LAST_TICKET_KEY) ?? 'null') as { code: string; day: string } | null
+    return v && v.day === todayBogota() ? v.code : null
+  } catch { return null }
+}
+export const needsPlate = (c: GateCategory) => c === 'CARRO' || c === 'MOTO' || c === 'OFICIAL'
