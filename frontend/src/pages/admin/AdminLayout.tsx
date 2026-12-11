@@ -1,10 +1,11 @@
-import { CalendarDays, CircleUserRound, History, KeyRound, LayoutDashboard, Link2, ListChecks, LogOut, Users, X } from 'lucide-react'
+import { CalendarDays, CircleUserRound, History, KeyRound, LayoutDashboard, Link2, ListChecks, LogOut, MonitorCheck, QrCode, Users, X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { adminApi, ROLE_LABELS, type Me, type MacroArea, type Period, type Permission } from '../../api'
 import { useAuth } from '../../auth'
 import { BrandHeader, InstitutionalShell } from '../../components/brand'
 import { Spinner, cx } from '../../components/ui'
+import { homeFor } from '../../lib'
 import Login from '../Login'
 
 interface AdminCtx {
@@ -24,6 +25,8 @@ const NAV: { to: string; end?: boolean; label: string; icon: typeof LayoutDashbo
   { to: '/admin/enlaces', label: 'Enlaces por área', icon: Link2, perm: 'links' },
   { to: '/admin/auditoria', label: 'Auditoría', icon: History, perm: 'audit' },
   { to: '/admin/usuarios', label: 'Usuarios', icon: Users, perm: 'critical' },
+  { to: '/ocupacion', label: 'Ocupación en vivo', icon: MonitorCheck, perm: 'occupancy' },
+  { to: '/admin/qr', label: 'QR de portería', icon: QrCode, perm: 'gate' },
   { to: '/admin/cuenta', label: 'Mi cuenta', icon: CircleUserRound, perm: 'read' },
 ]
 
@@ -70,11 +73,13 @@ export default function AdminLayout() {
 
   useEffect(() => {
     if (!user) { setLoaded(false); return }
+    if (!user.permissions.includes('read')) return   // portería / ocupación: se redirigen abajo
     reload().then(() => setLoaded(true)).catch(() => setLoaded(true))
   }, [user, reload])
 
   if (!ready) return <InstitutionalShell><Spinner slowNotice /></InstitutionalShell>
   if (!user) return <Login />
+  if (!user.permissions.includes('read')) return <Navigate to={homeFor(user)} replace />
   if (!loaded) return <InstitutionalShell><Spinner slowNotice /></InstitutionalShell>
 
   const current = periods.find(p => p.id === currentId) ?? null

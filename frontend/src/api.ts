@@ -39,8 +39,8 @@ export interface Submission {
 export interface SubmitResult { submission: Submission; resend: boolean; all_submitted: boolean }
 export interface PortalInfo { area: string; area_slug: string; period: Period | null; read_only: boolean; submission: Submission | null }
 
-export type Role = 'admin' | 'editor' | 'consulta'
-export type Permission = 'read' | 'write' | 'audit' | 'links' | 'critical'
+export type Role = 'admin' | 'editor' | 'consulta' | 'porteria' | 'ocupacion'
+export type Permission = 'read' | 'write' | 'audit' | 'links' | 'critical' | 'gate' | 'occupancy'
 export interface Me {
   id: number; email: string; name: string | null; role: Role; permissions: Permission[]; must_change_password: boolean
 }
@@ -57,6 +57,7 @@ export interface InviteInfo { email: string; name: string | null; role: Role; re
 
 export const ROLE_LABELS: Record<Role, string> = {
   admin: 'Administrador', editor: 'Editor / Coordinador', consulta: 'Consulta (solo lectura)',
+  porteria: 'Portería (celador)', ocupacion: 'Ocupación (solo tablero)',
 }
 
 export class ApiError extends Error {
@@ -176,4 +177,52 @@ export const portalApi = {
   submit: (code: string) => request<SubmitResult>(`/api/portal/${encodeURIComponent(code)}/submit`, { method: 'POST' }),
   update: (code: string, slotId: number, body: SlotPatch) =>
     request<SlotUpdateResult>(`/api/portal/${encodeURIComponent(code)}/slots/${slotId}`, { method: 'PATCH', body: json(body) }),
+}
+
+// --- Control de ingreso por QR -------------------------------------------------
+export type GateCategory = 'CARRO' | 'MOTO' | 'BICICLETA' | 'PATINETA' | 'OFICIAL'
+export type GateStatus = 'PENDIENTE' | 'DENTRO' | 'LIBERADO' | 'RECHAZADO'
+export type TipoPersona = 'FUNCIONARIO' | 'CONTRATISTA' | 'VISITANTE'
+export interface GateEntry {
+  id: number; category: GateCategory; plaza: number | null; placa: string | null; nombre: string
+  dependencia: string | null; tipo_persona: TipoPersona; conductor: string | null; con_directivo: string | null
+  status: GateStatus; entry_at: string; entry_confirmed_at: string | null; entry_confirmed_by: string | null
+  work_date: string; warnings: string[]; assigned_to: string | null
+}
+export interface Ticket extends GateEntry { ticket_code: string }
+export interface GateCatalog { categories: Record<string, number[]>; capacity: Record<string, Record<string, number>> }
+export interface GateEntryIn {
+  category: GateCategory; plaza: number | null; placa?: string | null; nombre: string
+  documento?: string | null; dependencia?: string | null; tipo_persona: TipoPersona
+}
+export interface PorteriaEntryIn extends GateEntryIn { conductor?: string | null; con_directivo?: string | null; confirmed_by: string }
+export interface LiveCategory { category: string; total: number; occupied: number; free: number }
+export interface LivePlaza { plaza: number; capacity: number; occupants: GateEntry[] }
+export interface LiveBoard { as_of: string; summary: LiveCategory[]; plazas: Record<string, LivePlaza[]>; oficiales: GateEntry[] }
+export interface WeekReport { start: string; days: { date: string; entries: GateEntry[] }[] }
+
+const by = (confirmed_by: string): RequestInit => ({ method: 'POST', body: json({ confirmed_by }) })
+
+export const gateApi = {
+  catalog: () => request<GateCatalog>('/api/gate/catalog'),
+  createEntry: (body: GateEntryIn) => request<Ticket>('/api/gate/entries', { method: 'POST', body: json(body) }),
+  ticket: (code: string) => request<Ticket>(`/api/gate/entries/by-ticket/${encodeURIComponent(code)}`),
+  pending: () => request<GateEntry[]>('/api/gate/porteria/pending', {}, true),
+  inside: () => request<GateEntry[]>('/api/gate/porteria/inside', {}, true),
+  directEntry: (body: PorteriaEntryIn) =>
+    request<GateEntry>('/api/gate/porteria/entries', { method: 'POST', body: json(body) }, true),
+  confirm: (id: number, confirmedBy: string) => request<GateEntry>(`/api/gate/porteria/entries/${id}/confirm`, by(confirmedBy), true),
+  reject: (id: number, confirmedBy: string) => request<GateEntry>(`/api/gate/porteria/entries/${id}/reject`, by(confirmedBy), true),
+  release: (id: number, confirmedBy: string) => request<GateEntry>(`/api/gate/porteria/entries/${id}/release`, by(confirmedBy), true),
+  live: () => request<LiveBoard>('/api/gate/occupancy/live', {}, true),
+  week: (start: string) => request<WeekReport>(`/api/gate/occupancy/week?start=${encodeURIComponent(start)}`, {}, true),
+  downloadWeek: async (start: string) => {
+    const res = await fetch(`${API_BASE}/api/gate/occupancy/week/export?start=${encodeURIComponent(start)}`, { headers: authHeaders() })
+    if (!res.ok) throw new ApiError(res.status, 'No se pudo generar el Excel')
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(await res.blob())
+    a.download = `ingresos_semana_${start}.xlsx`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  },
 }

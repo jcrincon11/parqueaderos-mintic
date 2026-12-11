@@ -13,6 +13,11 @@ import Links from './pages/admin/Links'
 import Periods from './pages/admin/Periods'
 import Slots from './pages/admin/Slots'
 import Users from './pages/admin/Users'
+import QrPorteria from './pages/admin/QrPorteria'
+import Ingreso from './pages/gate/Ingreso'
+import Ocupacion from './pages/gate/Ocupacion'
+import Porteria from './pages/gate/Porteria'
+import Ticket from './pages/gate/Ticket'
 import Portal from './pages/Portal'
 
 createRoot(document.getElementById('root')!).render(
@@ -30,9 +35,14 @@ createRoot(document.getElementById('root')!).render(
               <Route path="auditoria" element={<RequirePerm perm="audit"><Audit /></RequirePerm>} />
               <Route path="usuarios" element={<RequirePerm perm="critical"><Users /></RequirePerm>} />
               <Route path="cuenta" element={<Account />} />
+              <Route path="qr" element={<RequirePerm perm="gate"><QrPorteria /></RequirePerm>} />
             </Route>
             <Route path="/registro/:token" element={<Portal />} />
             <Route path="/activar/:token" element={<Activate />} />
+            <Route path="/ingreso" element={<Ingreso />} />
+            <Route path="/ingreso/ticket/:code" element={<Ticket />} />
+            <Route path="/porteria" element={<Porteria />} />
+            <Route path="/ocupacion" element={<Ocupacion />} />
             <Route path="*" element={<Navigate to="/admin" replace />} />
           </Routes>
         </BrowserRouter>

@@ -1,5 +1,5 @@
 import { Bike, Car, type LucideIcon, Motorbike, Zap } from 'lucide-react'
-import type { Category, DayField, Slot } from './api'
+import type { Category, DayField, Me, Slot } from './api'
 
 export const CATEGORIES: { key: Category; label: string; icon: LucideIcon }[] = [
   { key: 'CARRO', label: 'Carros', icon: Car },
@@ -69,3 +69,12 @@ export function fmtDate(iso: string) {
 
 export const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto',
   'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
+
+/** Pantalla de inicio según el rol: portería y ocupación no entran al panel de asignación mensual. */
+export function homeFor(user: Me): string {
+  const has = (p: string) => user.permissions.includes(p as Me['permissions'][number])
+  if (has('read')) return '/admin'
+  if (has('gate')) return '/porteria'
+  if (has('occupancy')) return '/ocupacion'
+  return '/admin'
+}
