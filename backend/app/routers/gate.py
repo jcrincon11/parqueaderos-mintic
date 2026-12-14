@@ -82,11 +82,37 @@ def create_entry(body: GateEntryIn, request: Request, db: Session = Depends(get_
     return e
 
 
-@router.get("/entries/by-ticket/{code}", response_model=TicketOut)
-def get_ticket(code: str, db: Session = Depends(get_db)):
+def _by_ticket(db: Session, code: str) -> GateEntry:
     e = db.scalar(select(GateEntry).where(GateEntry.ticket_code == code))
     if not e:
         raise HTTPException(404, "Ticket no encontrado")
+    return e
+
+
+@router.get("/entries/by-ticket/{code}", response_model=TicketOut)
+def get_ticket(code: str, db: Session = Depends(get_db)):
+    return _by_ticket(db, code)
+
+
+@router.post("/entries/by-ticket/{code}/exit", response_model=TicketOut)
+def register_exit(code: str, request: Request, db: Session = Depends(get_db)):
+    """El usuario registra su salida desde el mismo celular (el código del ticket es su credencial).
+    Solo para un ingreso confirmado de hoy; repetirlo no cambia la hora ya registrada."""
+    ip = client_ip(request)
+    if not entry_limiter.hit(ip):
+        raise HTTPException(429, "Demasiados intentos desde este dispositivo. Intente en unos minutos.")
+    e = _by_ticket(db, code)
+    if e.status == "LIBERADO":
+        return e
+    if e.status == "PENDIENTE":
+        raise HTTPException(409, "El celador aún no ha confirmado su ingreso")
+    if e.status != "DENTRO":
+        raise HTTPException(409, "Este registro no tiene un ingreso confirmado")
+    if e.work_date != gate.today_bogota():
+        raise HTTPException(409, "Este ingreso es de otro día. Avise al celador")
+    e.status, e.released_at = "LIBERADO", gate.now_utc()
+    svc.audit(db, "usuario (QR)", "gate_exit", field=f"gate:{e.id}", old="DENTRO", new="LIBERADO", ip=ip)
+    db.commit()
     return e
 
 

@@ -187,6 +187,7 @@ export interface GateEntry {
   id: number; category: GateCategory; plaza: number | null; placa: string | null; nombre: string
   dependencia: string | null; tipo_persona: TipoPersona; conductor: string | null; con_directivo: string | null
   status: GateStatus; entry_at: string; entry_confirmed_at: string | null; entry_confirmed_by: string | null
+  released_at: string | null
   work_date: string; warnings: string[]; assigned_to: string | null
 }
 export interface Ticket extends GateEntry { ticket_code: string }
@@ -207,6 +208,7 @@ export const gateApi = {
   catalog: () => request<GateCatalog>('/api/gate/catalog'),
   createEntry: (body: GateEntryIn) => request<Ticket>('/api/gate/entries', { method: 'POST', body: json(body) }),
   ticket: (code: string) => request<Ticket>(`/api/gate/entries/by-ticket/${encodeURIComponent(code)}`),
+  exit: (code: string) => request<Ticket>(`/api/gate/entries/by-ticket/${encodeURIComponent(code)}/exit`, { method: 'POST' }),
   pending: () => request<GateEntry[]>('/api/gate/porteria/pending', {}, true),
   inside: () => request<GateEntry[]>('/api/gate/porteria/inside', {}, true),
   directEntry: (body: PorteriaEntryIn) =>

@@ -1,7 +1,7 @@
 """Excel semanal del control de ingreso, con el formato de la planilla de la Coordinación de Vigilancia.
 
 Una hoja por día (bloques VEHICULOS / MOTOCICLETAS / BICICLETAS a la izquierda y vehículos oficiales a
-la derecha) más una hoja final con los ciclistas de la semana. Solo hora de registro: no hay hora de salida.
+la derecha) más una hoja final con los ciclistas de la semana. La hora de salida queda vacía si nadie la registró.
 """
 from collections import OrderedDict
 from datetime import date, datetime, timezone
@@ -22,13 +22,16 @@ FONT = "Verdana"
 HEAD_FILL = PatternFill(fill_type="solid", start_color="FF002552", end_color="FF002552")
 HEAD_FONT = Font(name=FONT, size=11, bold=True, color="FFFFFFFF")
 TITLE_FONT = Font(name=FONT, size=11, bold=True, color="FF002552")
-LEFT_HEAD = ("# PARQUEADERO", "PLACA", "NOMBRE", "HORA REGISTRO", "CONFIRMÓ")
-RIGHT_HEAD = ("PLACA", "CONDUCTOR", "INGRESA CON DIRECTIVO", "HORA REGISTRO", "CONFIRMÓ")
+LEFT_HEAD = ("# PARQUEADERO", "PLACA", "NOMBRE", "HORA REGISTRO", "HORA SALIDA", "CONFIRMÓ")
+RIGHT_HEAD = ("PLACA", "CONDUCTOR", "INGRESA CON DIRECTIVO", "HORA REGISTRO", "HORA SALIDA", "CONFIRMÓ")
+RIGHT_COL = len(LEFT_HEAD) + 2   # una columna vacía de separación
 BLOCKS = (("VEHICULOS", ("CARRO",)), ("MOTOCICLETAS", ("MOTO",)), ("BICICLETAS", ("BICICLETA", "PATINETA")))
 WEEK_LETTERS = ("L", "M", "X", "J", "V")
 
 
-def hora(dt: datetime) -> str:
+def hora(dt: datetime | None) -> str | None:
+    if dt is None:
+        return None
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(BOGOTA).strftime("%I:%M %p").replace("AM", "a. m.").replace("PM", "p. m.")
@@ -66,7 +69,7 @@ def _day_sheet(wb, d: date, entries: list[GateEntry]):
     ws["A1"] = d.strftime("%d/%m/%Y")
     ws["A1"].font = Font(name=FONT, size=11, bold=True)
     _head(ws, 3, 1, LEFT_HEAD)
-    _head(ws, 3, 7, RIGHT_HEAD)
+    _head(ws, 3, RIGHT_COL, RIGHT_HEAD)
     row = 4
     for title, cats in BLOCKS:
         ws.cell(row, 1, title).font = TITLE_FONT
@@ -74,15 +77,17 @@ def _day_sheet(wb, d: date, entries: list[GateEntry]):
         block = sorted((e for e in entries if e.category in cats), key=lambda e: (e.plaza or 0, e.entry_at))
         for e in block:
             placa = None if title == "BICICLETAS" else e.placa
-            for i, v in enumerate((e.plaza, placa, e.nombre, hora(e.entry_at), e.entry_confirmed_by)):
+            for i, v in enumerate((e.plaza, placa, e.nombre, hora(e.entry_at), hora(e.released_at),
+                                   e.entry_confirmed_by)):
                 ws.cell(row, 1 + i, v)
             row += 1
     orow = 4
     for e in sorted((e for e in entries if e.category == "OFICIAL"), key=lambda e: e.entry_at):
-        for i, v in enumerate((e.placa, e.conductor, e.con_directivo, hora(e.entry_at), e.entry_confirmed_by)):
-            ws.cell(orow, 7 + i, v)
+        for i, v in enumerate((e.placa, e.conductor, e.con_directivo, hora(e.entry_at), hora(e.released_at),
+                               e.entry_confirmed_by)):
+            ws.cell(orow, RIGHT_COL + i, v)
         orow += 1
-    _widths(ws, {1: 17, 2: 13, 3: 38, 4: 17, 5: 24, 6: 3, 7: 13, 8: 30, 9: 18, 10: 17, 11: 24})
+    _widths(ws, {1: 17, 2: 13, 3: 38, 4: 17, 5: 17, 6: 24, 7: 3, 8: 13, 9: 30, 10: 18, 11: 17, 12: 17, 13: 24})
     _finish(ws)
 
 

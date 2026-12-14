@@ -17,7 +17,6 @@ const GOV = '#002552'
 const TIC = '#E8A045'
 const GRIS = '#585756'
 const W = 1080
-const H = 1600
 
 /** Fecha y hora en Colombia (UTC−5), p. ej. «11/12/2026 7:42 a. m.». */
 export function fmtBogota(iso: string, withDate = true): string {
@@ -38,6 +37,15 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
 
 export async function drawTicket(t: Ticket, logo: HTMLImageElement | null): Promise<HTMLCanvasElement> {
   await document.fonts?.ready
+  const rows: [string, string][] = [
+    ['Nombre', t.nombre],
+    ...(t.placa ? [['Placa', t.placa] as [string, string]] : []),
+    ...(t.dependencia ? [['Dependencia', t.dependencia] as [string, string]] : []),
+    ['Registro', fmtBogota(t.entry_at)],
+    ['Confirmado por', t.entry_confirmed_by ?? '—'],
+    ...(t.released_at ? [['Salida', fmtBogota(t.released_at)] as [string, string]] : []),
+  ]
+  const H = Math.max(1600, 860 + rows.length * 130 + 140)
   const c = document.createElement('canvas')
   c.width = W; c.height = H
   const g = c.getContext('2d')!
@@ -64,13 +72,6 @@ export async function drawTicket(t: Ticket, logo: HTMLImageElement | null): Prom
   g.fillStyle = GOV; g.font = font(900, 120)
   g.fillText(t.plaza != null ? `Plaza ${t.plaza}` : 'Sin plaza', 120, 740)
 
-  const rows: [string, string][] = [
-    ['Nombre', t.nombre],
-    ...(t.placa ? [['Placa', t.placa] as [string, string]] : []),
-    ...(t.dependencia ? [['Dependencia', t.dependencia] as [string, string]] : []),
-    ['Registro', fmtBogota(t.entry_at)],
-    ['Confirmado por', t.entry_confirmed_by ?? '—'],
-  ]
   let y = 860
   for (const [k, v] of rows) {
     g.fillStyle = GRIS; g.font = font(600, 32); g.fillText(k, 70, y)

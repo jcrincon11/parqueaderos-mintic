@@ -270,11 +270,12 @@ class GateEntryOut(ORM):
     entry_at: datetime
     entry_confirmed_at: datetime | None
     entry_confirmed_by: str | None
+    released_at: datetime | None = None
     work_date: date
     warnings: list[str] = []
     assigned_to: str | None = None
 
-    @field_validator("entry_at", "entry_confirmed_at")
+    @field_validator("entry_at", "entry_confirmed_at", "released_at")
     @classmethod
     def _as_utc(cls, v: datetime | None) -> datetime | None:
         """SQLite devuelve fechas sin zona: siempre se entregan como UTC explícito."""

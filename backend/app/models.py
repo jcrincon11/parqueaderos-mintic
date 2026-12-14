@@ -141,7 +141,8 @@ class GateEntry(Base):
     """Un ingreso al parqueadero registrado por QR (o por la portería). El id es el folio del ticket.
 
     Estados: PENDIENTE (espera confirmación del celador; nunca vence) · DENTRO · LIBERADO · RECHAZADO.
-    No se registra hora de salida: `released_at` es solo bitácora interna y no sale en reportes.
+    `released_at` es la hora de salida: la registra el propio usuario al volver a escanear el QR
+    (`/entries/by-ticket/{code}/exit`) o el celador con «Liberar».
     """
     __tablename__ = "gate_entries"
     id: Mapped[int] = mapped_column(primary_key=True)

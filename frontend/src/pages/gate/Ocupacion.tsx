@@ -186,12 +186,12 @@ function Week() {
                 <table className="w-full text-left text-sm">
                   <thead className="bg-slate-50 text-xs text-gris"><tr>
                     <th className="px-3 py-2">Tipo</th><th className="px-3 py-2">Plaza</th><th className="px-3 py-2">Placa</th><th className="px-3 py-2">Nombre</th>
-                    <th className="px-3 py-2">Hora registro</th><th className="px-3 py-2">Confirmó</th></tr></thead>
+                    <th className="px-3 py-2">Hora registro</th><th className="px-3 py-2">Hora salida</th><th className="px-3 py-2">Confirmó</th></tr></thead>
                   <tbody>{d.entries.map(e => (
                     <tr key={e.id} className="border-t border-slate-100">
                       <td className="px-3 py-1.5">{GATE_CATEGORY_LABEL[e.category]}</td><td className="px-3 py-1.5">{e.plaza ?? '—'}</td>
                       <td className="px-3 py-1.5 font-mono">{e.placa ?? ''}</td><td className="px-3 py-1.5 font-semibold">{e.nombre}</td>
-                      <td className="px-3 py-1.5">{fmtBogota(e.entry_at, false)}</td><td className="px-3 py-1.5">{e.entry_confirmed_by ?? ''}</td>
+                      <td className="px-3 py-1.5">{fmtBogota(e.entry_at, false)}</td><td className="px-3 py-1.5">{e.released_at ? fmtBogota(e.released_at, false) : ''}</td><td className="px-3 py-1.5">{e.entry_confirmed_by ?? ''}</td>
                     </tr>
                   ))}</tbody>
                 </table>

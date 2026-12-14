@@ -1,4 +1,4 @@
-import { CircleCheck, Clock, Download, FileText, TriangleAlert } from 'lucide-react'
+import { CircleCheck, Clock, Download, FileText, LogOut, QrCode, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ApiError, gateApi, type Ticket as TicketT } from '../../api'
@@ -7,6 +7,22 @@ import { Button, Card, Spinner } from '../../components/ui'
 import { downloadPdf, downloadPng, drawTicket, fmtBogota, GATE_CATEGORY_LABEL, loadImage } from '../../ticket'
 
 const POLL_MS = 5000
+
+/** Recuadro que recuerda registrar la salida volviendo a escanear el QR. */
+function ExitReminder() {
+  return (
+    <section aria-labelledby="salida-titulo" className="mt-5 rounded-xl border-l-8 border-tic bg-tic-50 p-4 ring-1 ring-tic/60">
+      <h2 id="salida-titulo" className="flex items-center gap-2 text-lg font-extrabold text-gov">
+        <LogOut className="size-6 shrink-0 text-tic-700" aria-hidden /> Al salir, registre su salida
+      </h2>
+      <ol className="mt-2 space-y-1.5 text-base text-slate-800">
+        <li className="flex gap-2"><b className="text-gov">1.</b><span>Vuelva a escanear el <b>código QR del parqueadero</b> <QrCode className="inline size-4 align-[-2px] text-gov" aria-hidden /> con este mismo celular.</span></li>
+        <li className="flex gap-2"><b className="text-gov">2.</b><span>Toque el botón <b>«Registrar mi salida»</b>.</span></li>
+      </ol>
+      <p className="mt-2 text-sm font-semibold text-tic-700">Así su ticket queda completo, con la hora de entrada y la de salida.</p>
+    </section>
+  )
+}
 
 export default function Ticket() {
   const { code = '' } = useParams()
@@ -79,6 +95,7 @@ export default function Ticket() {
             </dl>
           </Card>
         )}
+        {t.status === 'PENDIENTE' && <ExitReminder />}
 
         {t.status === 'RECHAZADO' && (
           <Card className="p-6 text-center">
@@ -91,12 +108,15 @@ export default function Ticket() {
 
         {(t.status === 'DENTRO' || t.status === 'LIBERADO') && (
           <>
-            <p className="mb-3 flex items-center gap-2 text-base font-extrabold text-gov"><CircleCheck className="size-5 text-emerald-600" /> Ingreso confirmado</p>
+            <p className="mb-3 flex items-center gap-2 text-base font-extrabold text-gov"><CircleCheck className="size-5 text-emerald-600" />
+              {t.status === 'LIBERADO' && t.released_at ? `Salida registrada a las ${fmtBogota(t.released_at, false)}` : 'Ingreso confirmado'}
+            </p>
             {preview ? <img src={preview} alt={`Ticket N.º ${t.id}, plaza ${t.plaza ?? ''}`} className="w-full rounded-xl shadow-md ring-1 ring-slate-200" /> : <Spinner label="Generando ticket…" />}
             <div className="mt-4 grid grid-cols-2 gap-2">
               <Button disabled={!preview} onClick={() => canvas.current && downloadPng(canvas.current, `${filename}.png`)} className="py-3"><Download className="size-4" /> Imagen</Button>
               <Button variant="secondary" disabled={!preview} onClick={() => canvas.current && downloadPdf(canvas.current, `${filename}.pdf`)} className="py-3"><FileText className="size-4" /> PDF</Button>
             </div>
+            {t.status === 'DENTRO' && <ExitReminder />}
           </>
         )}
       </main>

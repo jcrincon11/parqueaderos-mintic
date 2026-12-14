@@ -288,9 +288,10 @@ def test_week_export_layout(gate_client, porteria_h, ocupacion_h):
     wb = openpyxl.load_workbook(BytesIO(r.content))
     assert wb.sheetnames[-1] == "BICICLETAS (SEMANA)"
     ws = wb[wb.sheetnames[0]]
-    assert [ws.cell(3, c).value for c in range(1, 6)] == ["# PARQUEADERO", "PLACA", "NOMBRE", "HORA REGISTRO", "CONFIRMÓ"]
-    assert [ws.cell(3, c).value for c in range(7, 12)] == ["PLACA", "CONDUCTOR", "INGRESA CON DIRECTIVO",
-                                                          "HORA REGISTRO", "CONFIRMÓ"]
+    assert [ws.cell(3, c).value for c in range(1, 7)] == ["# PARQUEADERO", "PLACA", "NOMBRE", "HORA REGISTRO",
+                                                          "HORA SALIDA", "CONFIRMÓ"]
+    assert [ws.cell(3, c).value for c in range(8, 14)] == ["PLACA", "CONDUCTOR", "INGRESA CON DIRECTIVO",
+                                                          "HORA REGISTRO", "HORA SALIDA", "CONFIRMÓ"]
     assert ws["A4"].value == "VEHICULOS"
     assert ws["A3"].fill.fgColor.rgb == "FF002552" and ws["A3"].font.name == "Verdana"   # identidad visual
     assert ws["C5"].font.name == "Verdana" or ws["C5"].value is None
@@ -330,3 +331,35 @@ def test_editor_sees_occupancy_board_but_not_porteria(gate_client, admin_h):
     assert "occupancy" in perms and "gate" not in perms
     assert gate_client.get("/api/gate/occupancy/live", headers=editor_h).status_code == 200
     assert gate_client.get("/api/gate/porteria/pending", headers=editor_h).status_code == 403
+
+
+# --- Salida registrada por el propio usuario ------------------------------------------
+def test_user_registers_exit_with_ticket(gate_client, porteria_h):
+    t = _pending(gate_client, category="BICICLETA", plaza=8, placa=None, nombre="Ciclista Salida")
+    exit_url = f"/api/gate/entries/by-ticket/{t['ticket_code']}/exit"
+    early = gate_client.post(exit_url)
+    assert early.status_code == 409 and "no ha confirmado" in early.json()["detail"]
+    _confirm(gate_client, porteria_h, t["id"])
+    r = gate_client.post(exit_url)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["status"] == "LIBERADO" and out["released_at"] and "documento" not in out
+    again = gate_client.post(exit_url).json()
+    assert again["released_at"] == out["released_at"]   # repetir no cambia la hora
+    assert all(x["id"] != t["id"] for x in gate_client.get("/api/gate/porteria/inside", headers=porteria_h).json())
+    assert gate_client.post("/api/gate/entries/by-ticket/nope/exit").status_code == 404
+
+
+def test_exit_rejected_for_other_day_or_rejected(gate_client, porteria_h, monkeypatch):
+    from datetime import timedelta
+    from app import gate
+    t = _pending(gate_client, category="BICICLETA", plaza=9, placa=None)
+    _confirm(gate_client, porteria_h, t["id"])
+    real = gate.now_utc
+    monkeypatch.setattr(gate, "now_utc", lambda: real() + timedelta(days=1))
+    r = gate_client.post(f"/api/gate/entries/by-ticket/{t['ticket_code']}/exit")
+    assert r.status_code == 409 and "otro día" in r.json()["detail"]
+    monkeypatch.undo()
+    b = _pending(gate_client, category="BICICLETA", plaza=10, placa=None)
+    gate_client.post(f"/api/gate/porteria/entries/{b['id']}/reject", json={"confirmed_by": "C"}, headers=porteria_h)
+    assert gate_client.post(f"/api/gate/entries/by-ticket/{b['ticket_code']}/exit").status_code == 409
