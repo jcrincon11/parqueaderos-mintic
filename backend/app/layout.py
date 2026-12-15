@@ -88,7 +88,7 @@ LAYOUT_BY_SHEET = {l.sheet_name: l for l in LAYOUTS}
 
 # Plazas dobles de VEHICULOS (2 filas consecutivas = Sub-cupo 1 y 2)
 DOUBLE_CAR_SLOTS = frozenset({11, 12, 13, 14, 15, 25, 29, 32, 53, 55, 69, 72, 75, 78, 79})
-CAR_SORTEO_SLOTS = frozenset({11, 14, 25, 33, 34, 79})
+CAR_SORTEO_SLOTS = frozenset({11, 14, 25, 33, 34, 75, 79})  # en la 75 solo el Cupo 1
 
 BICI_NOTE_CELL = ("BICICLETAS", "H3")
 BICI_NOTE_TEMPLATE = "Nota: resaltados en color verde inscritos/ganadores sorteo del {fecha}"

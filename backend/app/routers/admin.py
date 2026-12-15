@@ -99,7 +99,7 @@ def delete_period(period_id: int, db: Session = Depends(get_db), user: User = De
 def export_period(period_id: int, db: Session = Depends(get_db)):
     p = _period(db, period_id)
     slots = db.scalars(select(ParkingSlot).where(ParkingSlot.period_id == p.id)).all()
-    buf = export_workbook(TEMPLATE_PATH, slots, p.bici_note)
+    buf = export_workbook(p, slots)
     fname = f"parqueaderos_{p.year}_{p.month:02d}.xlsx"
     return StreamingResponse(
         buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

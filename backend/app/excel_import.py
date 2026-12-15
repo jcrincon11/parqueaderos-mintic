@@ -9,7 +9,7 @@ from .layout import (
     BICI_NOTE_CELL, CAR_SORTEO_SLOTS, DAY_FIELDS, DOUBLE_CAR_SLOTS, GREEN, LAYOUTS,
     Category, SheetLayout,
 )
-from .normalize import DEFAULT_AREA_SLUG, clean_text, map_macro_area, extract_plates, fold
+from .normalize import DEFAULT_AREA_SLUG, clean_text, extract_plates, fold, is_moto_sorteo, map_macro_area
 
 SPECIAL_CAR_LABELS = {"DISCAPACITADOS", "VISITANTES", "VEHICULO ELECTRICO", "AGENCIA NACIONAL DIGITAL"}
 
@@ -91,7 +91,7 @@ def _parse_sheet(ws: Worksheet, layout: SheetLayout, res: ImportResult) -> list[
             if green != rec.is_sorteo:
                 res.warnings.append(f"VEHICULOS fila {r} plaza {num}: verde={green} pero SORTEO={rec.is_sorteo}")
         elif layout.category == Category.MOTO:
-            rec.is_sorteo = "SORTEO" in label_f.split()
+            rec.is_sorteo = is_moto_sorteo(rec.area_label)
             rec.macro_area_slug = map_macro_area(rec.area_label, rec.dependencia)
             if green != rec.is_sorteo:
                 res.warnings.append(f"MOTOS fila {r} plaza {num}: verde={green} pero SORTEO={rec.is_sorteo}")

@@ -51,7 +51,7 @@ check(sorteo == CAR_SORTEO_SLOTS, f"Plazas SORTEO (verde #92D050): {sorted(sorte
 labels = {s.slot_number: s.area_label for s in cars if s.slot_index == 1}
 check(labels[1] == labels[2] == "DISCAPACITADOS", "1-2 DISCAPACITADOS")
 check(all(labels[n] == "VISITANTES" for n in range(3, 7)), "3-6 VISITANTES")
-check(labels[10] is None and labels[71] is None, "10 y 71 sin área (vacías)")
+check(labels[10] == "SECRETARIA GENERAL" and labels[71] is not None, "10 (Secretaría General) y 71 con área (dic. 2026)")
 check(labels[33] == labels[34] == "VEHICULO ELECTRICO", "33-34 VEHICULO ELECTRICO")
 check(labels[70] == "AGENCIA NACIONAL DIGITAL", "70 AGENCIA NACIONAL DIGITAL")
 r38 = next(s for s in cars if s.excel_row == 38)

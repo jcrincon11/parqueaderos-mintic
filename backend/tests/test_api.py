@@ -89,7 +89,7 @@ def test_import_counts(client, period):
 
 def test_duplicates(client, period):
     d = client.get(f"/api/periods/{period['id']}/duplicates", headers=H).json()
-    assert [x["plate"] for x in d] == ["NJP437"]
+    assert [x["plate"] for x in d] == ["NJS782"]  # plazas 54 y 71 (mismo vehículo eléctrico)
 
 
 def test_portal_only_own_area_and_locks(client, period, areas):
@@ -159,7 +159,7 @@ def test_patineta_days_validation(client, period, areas):
     assert r.json()["slot"]["day_mon"] == "DISP"
 
 
-def test_export_roundtrip(client, period):
+def test_export_workbook(client, period):
     pid = period["id"]
     car = next(s for s in slots(client, pid, category="CARRO") if s["slot_number"] == 16)
     bici = next(s for s in slots(client, pid, category="BICICLETA") if s["slot_number"] == 2)
@@ -170,45 +170,49 @@ def test_export_roundtrip(client, period):
     r = client.get(f"/api/periods/{pid}/export", headers=H)
     assert r.status_code == 200
     out = openpyxl.load_workbook(BytesIO(r.content))
-    orig = openpyxl.load_workbook(TEMPLATE_PATH)
-    assert out.sheetnames == orig.sheetnames
+    assert out.sheetnames == ["Resumen", "Carros", "Motos", "Patinetas", "Bicicletas"]
+    all_slots = slots(client, pid)
 
-    ws = out["VEHICULOS "]
-    assert ws["F22"].value == "Nuevo Nombre" and ws["D22"].value == "SORTEO"
-    assert ws["A22"].fill.fgColor.rgb == "FF92D050"
-    assert ws["A22"].value == 16                       # N° intacto
-    assert out["BICICLETAS"]["F3"].fill.fgColor.rgb == "FF92D050"
-    assert out["BICICLETAS"]["H3"].value.endswith("10 de Dic de 2026")
-    assert out["MOTO Y PATINETAS ELECTRICAS"]["G3"].value == 1   # entero, no texto
-    assert out["MOTOS "]["I41"].fill.fgColor.rgb == "FF92D050"   # verde original no tocado
-
-    # Estructura idéntica: mismas dimensiones, combinadas, anchos y celdas no editables
-    for name in orig.sheetnames:
-        a, b = orig[name], out[name]
-        assert a.dimensions == b.dimensions
-        assert set(map(str, a.merged_cells.ranges)) == set(map(str, b.merged_cells.ranges))
-        assert {k: v.width for k, v in a.column_dimensions.items()} == \
-               {k: v.width for k, v in b.column_dimensions.items()}
-    # Toda celda no editada queda idéntica (valor y relleno), incluidos \xa0 y espacios originales
-    from app.layout import LAYOUT_BY_SHEET
-    by_id = {s["id"]: s for s in slots(client, pid)}
-    edited = {("BICICLETAS", "H3")}
-    for a in client.get("/api/audit", params={"period_id": pid}, headers=H).json():
-        if a["action"] == "update_slot":
-            s = by_id[a["slot_id"]]
-            col = LAYOUT_BY_SHEET[s["sheet_name"]].fields.get(a["field"])
-            if col:
-                edited.add((s["sheet_name"], f"{col}{s['excel_row']}"))
-    assert ("VEHICULOS ", "F22") in edited and ("VEHICULOS ", "D22") in edited
-    recolored = {("VEHICULOS ", f"{c}22") for c in "ABCDEF"} | {("BICICLETAS", "F3"), ("BICICLETAS", "G3")}
-    for name in orig.sheetnames:
-        for row in orig[name].iter_rows():
+    for ws in out.worksheets:
+        assert ws["A1"].value == "Ministerio de Tecnologías de la Información y las Comunicaciones"
+        assert "min tic" not in str(ws["A1"].value).lower().replace("mintic.gov.co", "")
+        assert str(ws.page_setup.paperSize) == "1"   # carta
+        assert ws.freeze_panes == "A6"
+        head = [c.value for c in ws[5] if c.value]
+        assert head and all(not h.isupper() or len(h) <= 3 for h in head)   # títulos en tipo oración
+        assert ws["A5"].fill.fgColor.rgb == "FF002552" and ws["A5"].font.color.rgb == "FFFFFFFF"
+        for row in ws.iter_rows():
             for c in row:
-                o = out[name][c.coordinate]
-                if (name, c.coordinate) not in edited:
-                    assert c.value == o.value, (name, c.coordinate, c.value, o.value)
-                if (name, c.coordinate) not in recolored:
-                    assert _style(c) == _style(o), (name, c.coordinate, _style(c), _style(o))
+                if c.value is not None:
+                    assert c.font.name == "Verdana" and c.font.size == 11, (ws.title, c.coordinate)
+
+    # Cada hoja lista sus cupos en orden de plaza, con el sorteo en color y en texto
+    cars = out["Carros"]
+    rows = [[c.value for c in r] for r in cars.iter_rows(min_row=6, max_row=5 + 82)]
+    assert len([s for s in all_slots if s["category"] == "CARRO"]) == 82
+    assert [r[0] for r in rows] == sorted(r[0] for r in rows)
+    r16 = next(i for i, r in enumerate(rows, start=6) if r[0] == 16)
+    assert cars.cell(r16, 4).value == "Nuevo Nombre" and cars.cell(r16, 9).value == "Sí"
+    assert cars.cell(r16, 1).fill.fgColor.rgb == "FF92D050"
+    p11 = [(r[0], r[1]) for r in rows if r[0] == 11]
+    assert p11 == [(11, 1), (11, 2)]                                   # plaza doble: cupo 1 y 2
+
+    bic = out["Bicicletas"]
+    assert bic["A7"].value == 2 and bic["E7"].value == "Sí" and bic["A7"].fill.fgColor.rgb == "FF92D050"
+    notes = [c.value for c in bic["B"] if isinstance(c.value, str)]
+    assert any(n.endswith("10 de Dic de 2026") for n in notes)
+    pat = out["Patinetas"]
+    assert pat["C6"].value in (1, "DISP") and isinstance(pat["C6"].value, (int, str))
+    assert any(v == 1 for r in pat.iter_rows(min_row=6, min_col=3, max_col=7) for v in (c.value for c in r))
+
+    # Resumen: totales reales por tipo y fórmula de total
+    res = out["Resumen"]
+    totals = {res.cell(r, 1).value: res.cell(r, 2).value for r in range(6, 10)}
+    for cat, title in (("CARRO", "Carros"), ("MOTO", "Motos"), ("BICICLETA", "Bicicletas")):
+        listed = [s for s in all_slots if s["category"] == cat and (s["slot_number"] is not None
+                                                                    or s["nombre"] or s["placa"])]
+        assert totals[title] == len(listed), title
+    assert res["B10"].value == "=SUM(B6:B9)"
 
 
 def test_clone_period(client, period):
@@ -230,10 +234,10 @@ def test_default_area_assignment(client, period, areas):
     moto58 = next(s for s in all_slots if s["sheet_name"] == "MOTOS " and s["excel_row"] == 58)
     assert moto58["macro_area_id"] == sa
     bici = {s["area_label"]: s["macro_area_id"] for s in all_slots if s["category"] == "BICICLETA" and s["area_label"]}
-    for label in ("FONDO", "MESA DE SERVICIO", "GIT INCLUSION", "PROVEDOR", "GIT DE PROCESOS JUDICIALES Y EXTRAJUDICIALES"):
+    for label in ("FONDO", "MESA DE SERVICIO", "TALENTO HUMANO", "PROVEDOR", "GIT DE PROCESOS JUDICIALES Y EXTRAJUDICIALES"):
         assert bici[label] == sa, label
     # los cupos fijos de carro siguen en Especiales
-    car10 = next(s for s in all_slots if s["category"] == "CARRO" and s["slot_number"] == 10)
+    car10 = next(s for s in all_slots if s["category"] == "CARRO" and s["slot_number"] == 1)
     assert car10["macro_area_id"] == areas["especiales"]["id"]
 
 

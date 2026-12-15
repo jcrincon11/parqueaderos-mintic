@@ -85,16 +85,24 @@ def normalize_plate_input(text: str | None) -> str | None:
 # Reglas ordenadas: (regex sobre texto "fold", slug). La primera que coincide gana.
 _AREA_RULES: list[tuple[str, str]] = [
     (r"\bDISCAPACITAD|\bVISITANTE|VEHICULO ELECTRICO|AGENCIA NACIONAL DIGITAL", "especiales"),
-    (r"VICEM\w* (DE )?CONECTIVIDAD|VICEMINISTERIO CTV|INDUSTRIA DE COMUNICACIONES", "viceministerio-ctv"),
+    (r"VICEM\w* (DE )?CONECTIVIDAD|\bCTV\b|INDUSTRIA DE COMUNICACIONES"
+     r"|INSPECCION|SUBDIRECCION DE OPERACIONES|RADIO ?DIFU", "viceministerio-ctv"),
     (r"VICEM\w* (DE )?TRAN\w*FORMACION DIGITAL|VICEMINISTERIO TD|\bVTD\b|GOBIERNO DIGITAL"
      r"|APROPIACION|HABILIDADES DIGITALES", "viceministerio-td"),
     (r"SUBDIRECCION ADMIN", "subdireccion-administrativa"),
-    (r"^DESPACHO( MINISTR[OA])?$", "despacho-ministro"),
-    (r"SECRETARIA GENERAL|TESORERIA|PRESUPUESTO|FINANCIERA|GESTION DOCUMENTAL|GESTION PENSIONAL",
+    (r"^DESPACHO( MINISTR[OA])?$|\bDM\b", "despacho-ministro"),
+    (r"SECRETARIA GENERAL|\bSG\b|TESORERIA|PRESUPUESTO|FINANCIERA|CARTERA|GESTION DOCUMENTAL"
+     r"|GESTION PENSIONAL",
      "secretaria-general"),
     (r"^OF\b|OFICINA", "oficinas-asesoras"),
     (r"SERV\w* GENERALES|ESQUEMA|VIGILANCIA", "servicios-generales"),
 ]
+
+
+def is_moto_sorteo(area_label: str | None) -> bool:
+    """MOTOS: la columna de área marca el sorteo con 'SORTEO' o 'RIFA' (p. ej. 'RIFA CTV')."""
+    words = fold(area_label).split()
+    return "SORTEO" in words or "RIFA" in words
 
 
 def map_macro_area(*candidates: str | None) -> str | None:
