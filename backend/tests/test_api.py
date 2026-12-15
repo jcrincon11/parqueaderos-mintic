@@ -172,47 +172,56 @@ def test_export_workbook(client, period):
     out = openpyxl.load_workbook(BytesIO(r.content))
     assert out.sheetnames == ["Resumen", "Carros", "Motos", "Patinetas", "Bicicletas"]
     all_slots = slots(client, pid)
+    HEAD, FIRST = 6, 7                                   # fila de títulos y primera fila de datos
 
     for ws in out.worksheets:
         assert ws["A1"].value == "Ministerio de Tecnologías de la Información y las Comunicaciones"
-        assert "min tic" not in str(ws["A1"].value).lower().replace("mintic.gov.co", "")
-        assert str(ws.page_setup.paperSize) == "1"   # carta
-        assert ws.freeze_panes == "A6"
-        head = [c.value for c in ws[5] if c.value]
+        assert ws["A1"].fill.fgColor.rgb == "FF002552" and ws["A2"].fill.fgColor.rgb == "FFE8A045"
+        # impresión: carta horizontal, márgenes del manual, una página de ancho, títulos repetidos
+        assert str(ws.page_setup.paperSize) == "1" and ws.page_setup.orientation == "landscape"
+        assert ws.page_setup.fitToWidth == 1 and ws.sheet_properties.pageSetUpPr.fitToPage
+        assert (ws.page_margins.left, ws.page_margins.top) == (1.18, 0.98)
+        assert "minticresponde@mintic.gov.co" in ws.oddFooter.left.text and "&P" in ws.oddFooter.right.text
+        assert ws.title == "Resumen" or ws.freeze_panes == f"A{FIRST}"
+        head = [c.value for c in ws[HEAD] if c.value]
         assert head and all(not h.isupper() or len(h) <= 3 for h in head)   # títulos en tipo oración
-        assert ws["A5"].fill.fgColor.rgb == "FF002552" and ws["A5"].font.color.rgb == "FFFFFFFF"
+        assert ws.cell(HEAD, 1).fill.fgColor.rgb == "FF002552"
         for row in ws.iter_rows():
             for c in row:
                 if c.value is not None:
                     assert c.font.name == "Verdana" and c.font.size == 11, (ws.title, c.coordinate)
+        if ws.title != "Resumen":
+            assert ws.print_title_rows.replace("$", "") == f"{HEAD}:{HEAD}"
+            # cabe a lo ancho de la carta a 80 % o más (área útil ≈ 622 pt, 1 unidad ≈ 5,4 pt)
+            width = sum(ws.column_dimensions[c].width for c in "ABCDEFGHIJ" if c in ws.column_dimensions)
+            assert width * 5.4 * 0.80 <= 622 + 1, (ws.title, width)
 
-    # Cada hoja lista sus cupos en orden de plaza, con el sorteo en color y en texto
     cars = out["Carros"]
-    rows = [[c.value for c in r] for r in cars.iter_rows(min_row=6, max_row=5 + 82)]
-    assert len([s for s in all_slots if s["category"] == "CARRO"]) == 82
+    rows = [[c.value for c in r] for r in cars.iter_rows(min_row=FIRST, max_row=FIRST + 81)]
     assert [r[0] for r in rows] == sorted(r[0] for r in rows)
-    r16 = next(i for i, r in enumerate(rows, start=6) if r[0] == 16)
-    assert cars.cell(r16, 4).value == "Nuevo Nombre" and cars.cell(r16, 9).value == "Sí"
-    assert cars.cell(r16, 1).fill.fgColor.rgb == "FF92D050"
-    p11 = [(r[0], r[1]) for r in rows if r[0] == 11]
-    assert p11 == [(11, 1), (11, 2)]                                   # plaza doble: cupo 1 y 2
+    assert [r[0] for r in rows].count(11) == 2                       # plaza doble: dos filas
+    r16 = next(i for i, r in enumerate(rows, start=FIRST) if r[0] == 16)
+    assert cars.cell(r16, 3).value == "Nuevo Nombre" and cars.cell(r16, 7).value == "Sí"
+    assert cars.cell(r16, 7).fill.fgColor.rgb == "FF92D050"
+    assert any(r[2] == "Libre" for r in rows)                        # cupo vacío dice que está libre
 
     bic = out["Bicicletas"]
-    assert bic["A7"].value == 2 and bic["E7"].value == "Sí" and bic["A7"].fill.fgColor.rgb == "FF92D050"
+    b2 = next(r for r in range(FIRST, FIRST + 38) if bic.cell(r, 1).value == 2)
+    assert bic.cell(b2, 5).value == "Sí" and bic.cell(b2, 5).fill.fgColor.rgb == "FF92D050"
     notes = [c.value for c in bic["B"] if isinstance(c.value, str)]
     assert any(n.endswith("10 de Dic de 2026") for n in notes)
     pat = out["Patinetas"]
-    assert pat["C6"].value in (1, "DISP") and isinstance(pat["C6"].value, (int, str))
-    assert any(v == 1 for r in pat.iter_rows(min_row=6, min_col=3, max_col=7) for v in (c.value for c in r))
+    vals = [c.value for r in pat.iter_rows(min_row=FIRST, min_col=3, max_col=7) for c in r]
+    assert 1 in vals and all(v in (1, "DISP", None) for v in vals)
 
-    # Resumen: totales reales por tipo y fórmula de total
     res = out["Resumen"]
-    totals = {res.cell(r, 1).value: res.cell(r, 2).value for r in range(6, 10)}
+    assert res.page_setup.fitToHeight == 1                           # el resumen cabe en una hoja
+    totals = {res.cell(r, 1).value: res.cell(r, 2).value for r in range(FIRST, FIRST + 4)}
     for cat, title in (("CARRO", "Carros"), ("MOTO", "Motos"), ("BICICLETA", "Bicicletas")):
         listed = [s for s in all_slots if s["category"] == cat and (s["slot_number"] is not None
                                                                     or s["nombre"] or s["placa"])]
         assert totals[title] == len(listed), title
-    assert res["B10"].value == "=SUM(B6:B9)"
+    assert res.cell(FIRST + 4, 2).value == f"=SUM(B{FIRST}:B{FIRST + 3})"
 
 
 def test_clone_period(client, period):
