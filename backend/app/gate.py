@@ -6,7 +6,7 @@ Se guarda en UTC y el «día» de negocio es el de Colombia (UTC−5 fijo, sin h
 import secrets
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .layout import DOUBLE_CAR_SLOTS, LAYOUTS, Category
@@ -33,13 +33,28 @@ def today_bogota() -> date:
     return to_work_date(now_utc())
 
 
-def catalog() -> dict[str, dict[int, int]]:
-    """Categoría → {número de plaza: capacidad}. Planta física fija de la plantilla (no depende del periodo)."""
+def catalog(db: Session | None = None) -> dict[str, dict[int, int]]:
+    """Categoría → {número de plaza: capacidad}. Planta física fija de la plantilla.
+
+    Con `db`, una plaza a la que el administrador le agregó cupos en la asignación del mes en curso
+    («+1 cupo») sube a esa capacidad. Nunca baja de la planta física.
+    """
     out: dict[str, dict[int, int]] = {}
     for lay in LAYOUTS:
         cap = {n: (2 if lay.category == Category.CARRO and n in DOUBLE_CAR_SLOTS else 1)
                for n in lay.expected_numbers}
         out.setdefault(lay.category.value, {}).update(cap)
+    if db is not None:
+        today = today_bogota()
+        period = db.scalar(select(Period).where(Period.year == today.year, Period.month == today.month))
+        if period:
+            rows = db.execute(select(ParkingSlot.category, ParkingSlot.slot_number, func.count())
+                              .where(ParkingSlot.period_id == period.id, ParkingSlot.slot_number.is_not(None))
+                              .group_by(ParkingSlot.category, ParkingSlot.slot_number)).all()
+            for category, number, count in rows:
+                caps = out.get(category)
+                if caps is not None and number in caps and count > caps[number]:
+                    caps[number] = count
     return out
 
 
@@ -63,7 +78,7 @@ def entry_warnings(db: Session, e: GateEntry) -> list[str]:
     inside = [o for o in occupied_today(db) if o.id != e.id]
     out: list[str] = []
     if e.category != "OFICIAL" and e.plaza is not None:
-        cap = catalog().get(e.category, {}).get(e.plaza, 1)
+        cap = catalog(db).get(e.category, {}).get(e.plaza, 1)
         here = [o for o in inside if o.category == e.category and o.plaza == e.plaza]
         if len(here) >= cap:
             out.append(f"Plaza {e.plaza} ocupada por {' / '.join(o.nombre for o in here)}")

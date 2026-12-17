@@ -287,6 +287,34 @@ def test_release_keeps_sorteo_label(client, period):
     assert s["is_sorteo"] and s["cargo"] == "SORTEO" and s["nombre"] is None
 
 
+def test_add_and_remove_shared_cupo(client, period):
+    cars = slots(client, period["id"], category="CARRO")
+    one = next(s for s in cars if s["slot_number"] is not None and not s["is_double"])
+    num, total = one["slot_number"], len(cars)
+    r = client.post(f"/api/slots/{one['id']}/add-cupo", headers=H)
+    assert r.status_code == 201, r.text
+    plaza = r.json()
+    assert [(s["slot_index"], s["is_double"]) for s in plaza] == [(1, True), (2, True)]
+    new = plaza[1]
+    assert new["slot_number"] == num and new["nombre"] is None and not new["is_sorteo"] and not new["is_fixed"]
+    assert new["macro_area_id"] == one["macro_area_id"]
+    assert len(slots(client, period["id"], category="CARRO")) == total + 1
+    # una plaza ya doble admite un tercer cupo
+    third = client.post(f"/api/slots/{new['id']}/add-cupo", headers=H).json()
+    assert [s["slot_index"] for s in third] == [1, 2, 3]
+    # no se quita un cupo con datos
+    client.patch(f"/api/slots/{third[2]['id']}", json={"nombre": "PERSONA FICTICIA"}, headers=H)
+    assert client.delete(f"/api/slots/{third[2]['id']}/cupo", headers=H).status_code == 422
+    client.post(f"/api/slots/{third[2]['id']}/release", headers=H)
+    assert [s["slot_index"] for s in client.delete(f"/api/slots/{third[2]['id']}/cupo", headers=H).json()] == [1, 2]
+    rest = client.delete(f"/api/slots/{new['id']}/cupo", headers=H).json()
+    assert [(s["id"], s["slot_index"], s["is_double"]) for s in rest] == [(one["id"], 1, False)]
+    assert client.delete(f"/api/slots/{one['id']}/cupo", headers=H).status_code == 422
+    assert len(slots(client, period["id"], category="CARRO")) == total
+    actions = [a["action"] for a in client.get("/api/audit", headers=H).json()]
+    assert "add_cupo" in actions and "remove_cupo" in actions
+
+
 # --- Autenticación, roles y usuarios ------------------------------------------
 @pytest.mark.parametrize("pwd,ok", [
     ("Ejemplo#2026", True), ("Abcdefg1!", True),

@@ -1,10 +1,10 @@
-import { Search } from 'lucide-react'
+import { Minus, Plus, Search } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { adminApi, ApiError, type Category, type Slot, type SlotPatch } from '../../api'
 import { useAuth } from '../../auth'
 import { SlotEditor } from '../../components/SlotEditor'
-import { Empty, Spinner, Toggle, cx, inputCls, useToast } from '../../components/ui'
+import { Button, Empty, Spinner, Toggle, cx, inputCls, useToast } from '../../components/ui'
 import { ADMIN_EDITABLE, CATEGORIES, slotLabel } from '../../lib'
 import { useAdmin } from './AdminLayout'
 
@@ -31,11 +31,32 @@ export default function Slots() {
     catch (e) { toast('error', e instanceof ApiError ? e.message : 'Error') }
   }
 
+  // Cupos compartidos: el servidor devuelve todos los cupos que quedan en la plaza
+  const [busy, setBusy] = useState<number | null>(null)
+  async function changeCupos(s: Slot, action: 'add' | 'remove') {
+    if (action === 'remove' && !confirm(`¿Quitar ${slotLabel(s)}? La plaza ${s.slot_number} quedará con un cupo menos.`)) return
+    setBusy(s.id)
+    try {
+      const plaza = action === 'add' ? await adminApi.addCupo(s.id) : await adminApi.removeCupo(s.id)
+      setSlots(all => [...all!.filter(x => !(x.category === s.category && x.slot_number === s.slot_number)), ...plaza])
+      toast('ok', action === 'add' ? `La plaza ${s.slot_number} ahora tiene ${plaza.length} cupos` : `${slotLabel(s)} quitado`)
+    } catch (e) { toast('error', e instanceof ApiError ? e.message : 'Error') }
+    finally { setBusy(null) }
+  }
+
   if (!current) return <Empty>Seleccione o cree un periodo.</Empty>
   if (!slots) return <Spinner />
 
   const t = q.toLowerCase()
+  // Cada cupo va junto a los demás de su plaza (un cupo agregado tiene fila nueva al final de la hoja)
+  const firstRow = new Map<string, number>()
+  for (const s of slots) {
+    const k = `${s.category}:${s.slot_number ?? `r${s.excel_row}`}`
+    firstRow.set(k, Math.min(firstRow.get(k) ?? Infinity, s.excel_row))
+  }
+  const rowOf = (s: Slot) => firstRow.get(`${s.category}:${s.slot_number ?? `r${s.excel_row}`}`)!
   const shown = slots.filter(s => s.category === tab)
+    .sort((a, b) => a.sheet_name.localeCompare(b.sheet_name) || rowOf(a) - rowOf(b) || a.slot_index - b.slot_index)
     .filter(s => area === 'all' || (area === 'none' ? s.macro_area_id == null : String(s.macro_area_id) === area))
     .filter(s => !t || [slotLabel(s), s.nombre, s.placa, s.dependencia, s.area_label, s.cargo, s.observaciones].some(v => v?.toLowerCase().includes(t)))
 
@@ -91,6 +112,18 @@ export default function Slots() {
                 </label>
                 <Toggle checked={s.is_sorteo} label="Sorteo (verde)" onChange={v => quick(s, { is_sorteo: v })} />
                 <Toggle checked={s.is_fixed} label="Fija" onChange={v => quick(s, { is_fixed: v })} />
+                {s.slot_number != null && (s.slot_index === 1 || !s.is_double) && (
+                  <Button variant="secondary" className="py-1" loading={busy === s.id} onClick={() => changeCupos(s, 'add')}
+                    title={`La plaza ${s.slot_number} se comparte: se agrega un cupo más (como la plaza 32)`}>
+                    <Plus className="size-4" />Cupo compartido
+                  </Button>
+                )}
+                {s.is_double && s.slot_index > 1 && (
+                  <Button variant="ghost" className="py-1" loading={busy === s.id} onClick={() => changeCupos(s, 'remove')}
+                    title="Quitar este cupo de la plaza (debe estar vacío)">
+                    <Minus className="size-4" />Quitar cupo
+                  </Button>
+                )}
               </div>
             } />
         ))}

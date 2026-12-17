@@ -65,8 +65,8 @@ def build_entry(body: GateEntryIn, *, allow_official: bool) -> GateEntry:
 
 # --- Público -------------------------------------------------------------------
 @router.get("/catalog", response_model=CatalogOut)
-def get_catalog():
-    cat = gate.catalog()
+def get_catalog(db: Session = Depends(get_db)):
+    cat = gate.catalog(db)
     return CatalogOut(categories={k: sorted(v) for k, v in cat.items()}, capacity=cat)
 
 
@@ -217,7 +217,7 @@ REPORTED = ("DENTRO", "LIBERADO")   # lo confirmado; ni pendientes ni rechazados
 def occupancy_live(db: Session = Depends(get_db), user: User = Depends(can_occupancy)):
     inside = gate.occupied_today(db)
     summary, plazas = [], {}
-    for category, caps in gate.catalog().items():
+    for category, caps in gate.catalog(db).items():
         here = [e for e in inside if e.category == category]
         total = sum(caps.values())
         occupied = sum(min(caps[n], sum(1 for e in here if e.plaza == n)) for n in caps)

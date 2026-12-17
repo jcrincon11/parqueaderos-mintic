@@ -180,6 +180,34 @@ def admin_release_slot(slot_id: int, request: Request, db: Session = Depends(get
     return SlotUpdateResult(slot=SlotOut.model_validate(slot), changed=changed, conflicts=[])
 
 
+@router.post("/slots/{slot_id}/add-cupo", response_model=list[SlotOut], status_code=201)
+def add_cupo(slot_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(can_write)):
+    """La plaza recibe un cupo más (queda compartida, como la 32). Devuelve todos los cupos de la plaza."""
+    slot = db.get(ParkingSlot, slot_id)
+    if not slot:
+        raise HTTPException(404, "Cupo no encontrado")
+    try:
+        svc.add_shared_cupo(db, slot, actor_of(user), request.client.host if request.client else None)
+    except svc.EditError as e:
+        raise HTTPException(422, str(e))
+    db.commit()
+    return svc.plaza_siblings(db, slot)
+
+
+@router.delete("/slots/{slot_id}/cupo", response_model=list[SlotOut])
+def remove_cupo(slot_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(can_write)):
+    """Quita un cupo vacío de una plaza compartida. Devuelve los cupos que quedan en la plaza."""
+    slot = db.get(ParkingSlot, slot_id)
+    if not slot:
+        raise HTTPException(404, "Cupo no encontrado")
+    try:
+        rest = svc.remove_shared_cupo(db, slot, actor_of(user), request.client.host if request.client else None)
+    except svc.EditError as e:
+        raise HTTPException(422, str(e))
+    db.commit()
+    return rest
+
+
 # --- Macro-áreas / enlaces --------------------------------------------------
 @router.get("/macro-areas", response_model=list[MacroAreaOut])
 def list_areas(db: Session = Depends(get_db), user: User = Depends(require("read"))):

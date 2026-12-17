@@ -145,6 +145,10 @@ export const adminApi = {
   updateSlot: (id: number, body: SlotPatch) =>
     request<SlotUpdateResult>(`/api/slots/${id}`, { method: 'PATCH', body: json(body) }, true),
   release: (id: number) => request<SlotUpdateResult>(`/api/slots/${id}/release`, { method: 'POST' }, true),
+  /** La plaza recibe un cupo más (queda compartida). Devuelve todos los cupos de la plaza. */
+  addCupo: (id: number) => request<Slot[]>(`/api/slots/${id}/add-cupo`, { method: 'POST' }, true),
+  /** Quita un cupo vacío de una plaza compartida. Devuelve los cupos que quedan. */
+  removeCupo: (id: number) => request<Slot[]>(`/api/slots/${id}/cupo`, { method: 'DELETE' }, true),
   checkPlate: (periodId: number, placa: string, slotId: number) =>
     request<Conflict[]>(`/api/periods/${periodId}/check-plate?${new URLSearchParams({ placa, slot_id: String(slotId) })}`, {}, true),
   occupancy: (periodId: number) => request<Occupancy[]>(`/api/periods/${periodId}/occupancy`, {}, true),

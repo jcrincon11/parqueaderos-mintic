@@ -90,6 +90,27 @@ def test_catalog_matches_physical_lot():
     assert max(c["MOTO"]) == 54 and max(c["BICICLETA"]) == 38
 
 
+def test_catalog_counts_extra_cupos_of_current_month(gate_client, monkeypatch):
+    """Una plaza con «+1 cupo» en la asignación del mes en curso sube su capacidad en portería."""
+    from datetime import datetime, timezone
+    from app import gate
+    from app.models import ParkingSlot, Period
+    monkeypatch.setattr(gate, "now_utc", lambda: datetime(2031, 5, 6, 15, 0, tzinfo=timezone.utc))
+    with SessionLocal() as db:
+        p = Period(name="Mayo 2031", year=2031, month=5, source="prueba")
+        db.add(p)
+        db.flush()
+        for i in (1, 2):   # bicicleta 5 con dos cupos
+            db.add(ParkingSlot(period_id=p.id, sheet_name="BICICLETAS", excel_row=900 + i, category="BICICLETA",
+                               slot_number=5, slot_index=i, is_double=True))
+        db.flush()
+        try:
+            assert gate.catalog(db)["BICICLETA"][5] == 2
+            assert gate.catalog()["BICICLETA"][5] == 1 and gate.catalog(db)["CARRO"][53] == 2
+        finally:
+            db.rollback()
+
+
 def test_work_date_uses_colombia_time():
     from datetime import datetime, timezone
     from app import gate

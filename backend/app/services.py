@@ -170,6 +170,54 @@ def release_slot(db: Session, slot: ParkingSlot, actor: str, ip: str | None = No
     return changed
 
 
+# --- Cupos compartidos (como la plaza 32) --------------------------------------
+def plaza_siblings(db: Session, slot: ParkingSlot) -> list[ParkingSlot]:
+    """Todos los cupos de la misma plaza física en el periodo, en orden de sub-cupo."""
+    return list(db.scalars(select(ParkingSlot).where(
+        ParkingSlot.period_id == slot.period_id, ParkingSlot.category == slot.category,
+        ParkingSlot.slot_number == slot.slot_number).order_by(ParkingSlot.slot_index, ParkingSlot.excel_row)))
+
+
+def add_shared_cupo(db: Session, slot: ParkingSlot, actor: str, ip: str | None = None) -> ParkingSlot:
+    """Agrega un cupo más a la plaza: la plaza queda compartida (Cupo 1, Cupo 2, …).
+
+    El nuevo cupo hereda la macro-área y el texto de área; nace vacío, sin sorteo y sin fijar.
+    `excel_row` es solo una coordenada única: se toma la siguiente libre de la hoja.
+    """
+    if slot.slot_number is None:
+        raise EditError("Esta fila no tiene número de plaza")
+    siblings = plaza_siblings(db, slot)
+    last_row = db.scalar(select(ParkingSlot.excel_row).where(
+        ParkingSlot.period_id == slot.period_id, ParkingSlot.sheet_name == slot.sheet_name)
+        .order_by(ParkingSlot.excel_row.desc()).limit(1)) or slot.excel_row
+    for i, s in enumerate(siblings, start=1):
+        s.slot_index, s.is_double = i, True
+    new = ParkingSlot(period_id=slot.period_id, macro_area_id=slot.macro_area_id, sheet_name=slot.sheet_name,
+                      excel_row=last_row + 1, category=slot.category, slot_number=slot.slot_number,
+                      slot_index=len(siblings) + 1, is_double=True, area_label=slot.area_label)
+    db.add(new)
+    db.flush()
+    audit(db, actor, "add_cupo", slot.period_id, new, new=f"plaza {slot.slot_number} con {len(siblings) + 1} cupos", ip=ip)
+    return new
+
+
+def remove_shared_cupo(db: Session, slot: ParkingSlot, actor: str, ip: str | None = None) -> list[ParkingSlot]:
+    """Quita un cupo de una plaza compartida. Solo si está vacío; devuelve los cupos que quedan."""
+    siblings = plaza_siblings(db, slot)
+    if len(siblings) < 2:
+        raise EditError("La plaza tiene un solo cupo")
+    if any(getattr(slot, f) is not None for f in SLOT_DATA_FIELDS) or slot.is_fixed:
+        raise EditError("Libere el cupo (y quite «Fija») antes de quitarlo")
+    audit(db, actor, "remove_cupo", slot.period_id, slot,
+          new=f"plaza {slot.slot_number} con {len(siblings) - 1} cupos", ip=ip)
+    rest = [s for s in siblings if s.id != slot.id]
+    db.delete(slot)
+    for i, s in enumerate(rest, start=1):
+        s.slot_index, s.is_double = i, len(rest) > 1
+    db.flush()
+    return rest
+
+
 # --- Consultas ----------------------------------------------------------------
 def find_duplicates(db: Session, period_id: int) -> dict[str, list[ParkingSlot]]:
     seen: dict[str, list[ParkingSlot]] = defaultdict(list)
